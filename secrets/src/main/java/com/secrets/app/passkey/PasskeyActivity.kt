@@ -220,6 +220,10 @@ class PasskeyActivity : ComponentActivity() {
             return
         }
 
+        // Signing in with a passkey is using it. Best effort: a failed write here must not fail a
+        // sign-in that has already been signed.
+        SecretsApp.get(this).vault.mutateBlocking { it.markUsed(itemId, System.currentTimeMillis()) }
+
         val result = Intent()
         PendingIntentHandler.setGetCredentialResponse(
             result,

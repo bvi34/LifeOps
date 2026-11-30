@@ -634,6 +634,19 @@ It is not folders, and the difference is the whole design:
   vault and all of the *From apps* filter, which is why the grouping has to be invisible when it has
   nothing to do.
 
+### Sorted by name, by when it was added, or by when it was last used
+
+The list sorts by name (favourites first) unless somebody picks **Created** or **Last used** from the
+sort button, which is remembered. The two date orders are newest first and pin nothing, and each row
+then shows the date it is sorted by. In a date order a site group sits where its newest member would.
+
+*Last used* is `VaultItem.lastUsedAt`, set by `VaultDocument.markUsed` when the password, username or
+second-factor code is copied off the item screen, when a row is picked to autofill (the service reads
+its own fill-event history on the next request, each row carrying its item's id), or when a passkey
+signs in. It is metadata, not an edit: it does not move `updatedAt`, writes no history, does not
+decide a merge (the later of the two copies' uses is kept whichever wins), is not on the format
+version ladder, and is not undone by saving an editor's copy that was read before the use.
+
 ## The device shortcut, and why it is not a contradiction
 
 The argument above is that a key bound to one phone's hardware dies with that phone. The fingerprint
@@ -732,6 +745,16 @@ that they exist where nobody decided to put them and nobody can get them out. Th
 sealed body, bounded, shown on the screen that owns the item, masked like any other secret, revealed
 one at a time, and thrown away from that screen by a button that says so — which, like every other
 edit here, takes effect on Save rather than under the finger.
+
+### Where it lives on the screen
+
+The password on an item is three things, not one text box. The working password is shown masked,
+with reveal and copy. **History** opens the previous ones, each masked, each dated with when it was
+changed, and says when the current one was set. **New password** opens a box for a replacement, with
+the generator beside it; Cancel puts the old one back, an empty box keeps it, and Save files it in
+the history. The box used to be always open under the masked value, which meant the one password
+that works sat in an editable field, one stray keystroke from being replaced. A new item, or one
+with no password yet, opens with the box showing, because there is nothing there yet to protect.
 
 **The mirrored credentials do not get one.** An app's access token is dead the moment it rotates, so
 keeping it would be storing a secret that opens nothing; worse, those rotate on somebody else's

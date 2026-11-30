@@ -116,6 +116,9 @@ class AutofillAuthActivity : ComponentActivity() {
                             PickList(
                                 items = document?.live.orEmpty().filterNot { it.isManaged },
                                 onPick = { item ->
+                                    SecretsApp.get(this@AutofillAuthActivity).vault.mutateBlocking {
+                                        it.markUsed(item.id, System.currentTimeMillis())
+                                    }
                                     AutofillDatasets.build(this@AutofillAuthActivity, form, item)
                                         ?.let(::answerWith)
                                         ?: finish()

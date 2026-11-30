@@ -55,6 +55,19 @@ data class VaultDocument(
     }
 
     /**
+     * Record that [id] was just used — copied, filled into a form, or signed in with.
+     *
+     * Deliberately *not* an edit: [VaultItem.updatedAt] is left alone, so a merge does not mistake
+     * "somebody copied the password on this phone" for "somebody changed it here", and no history is
+     * written because nothing was replaced. A tombstone, or an id that is not here, is left as it is.
+     */
+    fun markUsed(id: String, now: Long): VaultDocument {
+        val existing = items.firstOrNull { it.id == id && !it.isDeleted } ?: return this
+        if ((existing.lastUsedAt ?: 0L) >= now) return this
+        return copy(items = items.map { if (it.id == id) it.copy(lastUsedAt = now) else it })
+    }
+
+    /**
      * Delete [id] — as a tombstone, not a removal.
      *
      * A removed row is a row that comes back the moment an older copy of the vault is merged in, and
@@ -184,6 +197,15 @@ data class VaultItem(
     val favourite: Boolean = false,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
+    /**
+     * When this item was last *used* — its password or username copied, filled into a form, or its
+     * passkey signed in with. Null for never, which includes everything from before this was kept.
+     *
+     * Metadata rather than content: it does not move [updatedAt], is not part of the version ladder
+     * (an older build that drops it loses a sort order, not a secret), and survives an edit made on
+     * a copy of the item that was read before the use was recorded — see [keepingReplaced].
+     */
+    val lastUsedAt: Long? = null,
     /** Set when the item is deleted; the row stays so a merge cannot resurrect it. */
     val deletedAt: Long? = null
 ) {
@@ -224,6 +246,11 @@ data class VaultItem(
      * file an empty string as a password they once used.
      */
     fun keepingReplaced(previous: VaultItem?, now: Long): VaultItem {
+        // An editor holds a copy of the item from when it was opened; a use recorded since then
+        // (a copy from the same screen, an autofill) must not be undone by saving that copy.
+        if (previous != null && !previous.isDeleted && (previous.lastUsedAt ?: 0L) > (lastUsedAt ?: 0L)) {
+            return copy(lastUsedAt = previous.lastUsedAt).keepingReplaced(previous, now)
+        }
         if (isManaged) return if (history.isEmpty()) this else copy(history = emptyList())
         if (previous == null || previous.isDeleted) return this
         if (previous.secret.isEmpty() || previous.secret == secret) return this

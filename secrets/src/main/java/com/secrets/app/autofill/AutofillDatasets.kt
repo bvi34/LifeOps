@@ -26,7 +26,9 @@ internal object AutofillDatasets {
      * when tapped is worse than no row, because the person has already decided to trust it by then.
      */
     fun build(context: Context, form: AutofillForm.Parsed, item: VaultItem): Dataset? {
-        val builder = Dataset.Builder(presentation(context, item))
+        // The id comes back in the service's fill-event history when this row is picked, which is
+        // how "last used" learns about a fill without the dataset needing to open anything.
+        val builder = Dataset.Builder(presentation(context, item)).setId(item.id)
         var filled = false
 
         fun fill(id: android.view.autofill.AutofillId, value: String) {

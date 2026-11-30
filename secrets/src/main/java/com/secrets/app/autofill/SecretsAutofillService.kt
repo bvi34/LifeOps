@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
 import android.service.autofill.FillCallback
+import android.service.autofill.FillEventHistory
 import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
@@ -59,6 +60,8 @@ class SecretsAutofillService : AutofillService() {
         cancellationSignal: CancellationSignal,
         callback: FillCallback
     ) {
+        recordPickedRows()
+
         val structure = request.fillContexts.lastOrNull()?.structure
         if (structure == null) {
             callback.onSuccess(null)
@@ -135,6 +138,8 @@ class SecretsAutofillService : AutofillService() {
      * password, which is the one thing this app must not do by accident.
      */
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
+        recordPickedRows()
+
         val structure = request.fillContexts.lastOrNull()?.structure
         if (structure == null) {
             callback.onFailure(getString(R.string.secrets_autofill_save_unreadable))
@@ -186,6 +191,26 @@ class SecretsAutofillService : AutofillService() {
         }
 
         if (saved) callback.onSuccess() else callback.onFailure(getString(R.string.secrets_autofill_save_failed))
+    }
+
+    /**
+     * Stamp "last used" on whatever was picked from the previous answer.
+     *
+     * The system does not tell a service when one of its rows is tapped — it fills the form itself.
+     * What it does keep is a history of the last answer's events, readable on the next request, and
+     * each row carries its item's id (see [AutofillDatasets.build]). Only while the vault is open:
+     * a locked vault cannot be written, and the use is not worth unlocking for.
+     */
+    private fun recordPickedRows() {
+        val vault = SecretsApp.get(this).vault
+        if (vault.state.value != VaultState.UNLOCKED) return
+        val picked = runCatching { fillEventHistory?.events }.getOrNull().orEmpty()
+            .filter { it.type == FillEventHistory.Event.TYPE_DATASET_SELECTED }
+            .mapNotNull { it.datasetId }
+            .distinct()
+        if (picked.isEmpty()) return
+        val now = System.currentTimeMillis()
+        vault.mutateBlocking { document -> picked.fold(document) { doc, id -> doc.markUsed(id, now) } }
     }
 
     private fun saveInfo(form: AutofillForm.Parsed): SaveInfo? {

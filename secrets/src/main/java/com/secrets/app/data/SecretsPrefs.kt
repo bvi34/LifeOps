@@ -61,6 +61,11 @@ class SecretsPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_SHOW_MANAGED, true)
         set(value) = prefs.edit().putBoolean(KEY_SHOW_MANAGED, value).apply()
 
+    /** How the list is ordered — a [com.operations.vaultkit.VaultSort] key. */
+    var sort: String?
+        get() = prefs.getString(KEY_SORT, null)
+        set(value) = prefs.edit().putString(KEY_SORT, value).apply()
+
     private companion object {
         /** Collected by the backup contributor, which matches on the `secrets` prefix. */
         const val NAME = "secrets_prefs"
@@ -70,6 +75,7 @@ class SecretsPrefs(context: Context) {
         const val KEY_CLIPBOARD_CLEAR = "clipboard_clear_seconds"
         const val KEY_LAST_TAB = "last_tab"
         const val KEY_SHOW_MANAGED = "show_managed"
+        const val KEY_SORT = "list_sort"
 
         const val DEFAULT_AUTO_LOCK_MINUTES = 5
         const val DEFAULT_CLIPBOARD_SECONDS = 90

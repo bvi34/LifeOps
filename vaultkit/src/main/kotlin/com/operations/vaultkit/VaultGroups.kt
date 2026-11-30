@@ -88,7 +88,7 @@ object VaultGroups {
      * alphabet. The result reads as the same list it always was, with some of its rows holding more
      * than one thing.
      */
-    fun group(items: List<VaultItem>): List<Row> {
+    fun group(items: List<VaultItem>, sort: VaultSort = VaultSort.NAME): List<Row> {
         val live = items.filter { !it.isDeleted }
         val bySite = live.groupBy { AutofillMatch.hostOf(it.url) }
 
@@ -97,8 +97,13 @@ object VaultGroups {
             if (site == null || group.size == 1) {
                 group.forEach { rows += Row(site = null, items = listOf(it)) }
             } else {
-                rows += Row(site = site, items = group.sortedWith(VaultSearch.defaultOrder))
+                rows += Row(site = site, items = group.sortedWith(sort.itemOrder))
             }
+        }
+
+        // By date, a group sits where its most recent member would: the lead, under the same order.
+        if (sort != VaultSort.NAME) {
+            return rows.sortedWith(compareBy(sort.itemOrder) { it.lead })
         }
 
         return rows.sortedWith(
@@ -110,4 +115,31 @@ object VaultGroups {
 
     /** Every item in [rows], flat and in the order they are drawn — what a count should count. */
     fun flatten(rows: List<Row>): List<VaultItem> = rows.flatMap { it.items }
+}
+
+/**
+ * How the list is ordered.
+ *
+ * [NAME] is the long-standing order — favourites, then alphabetical. The two date orders are newest
+ * first and pin nothing: somebody who asked for "most recently used" is asking which one they used
+ * last, and a favourite floated above it would be the wrong answer. Items never used sit at the
+ * bottom of [LAST_USED], alphabetically.
+ */
+enum class VaultSort(val key: String, val label: String) {
+    NAME("name", "Name"),
+    CREATED("created", "Created"),
+    LAST_USED("last-used", "Last used");
+
+    val itemOrder: Comparator<VaultItem>
+        get() = when (this) {
+            NAME -> VaultSearch.defaultOrder
+            CREATED -> compareByDescending<VaultItem> { it.createdAt }
+                .thenBy { it.title.lowercase() }.thenBy { it.id }
+            LAST_USED -> compareByDescending<VaultItem> { it.lastUsedAt ?: 0L }
+                .thenBy { it.title.lowercase() }.thenBy { it.id }
+        }
+
+    companion object {
+        fun fromKey(key: String?): VaultSort = entries.firstOrNull { it.key == key } ?: NAME
+    }
 }
