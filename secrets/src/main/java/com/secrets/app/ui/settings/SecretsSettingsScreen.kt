@@ -30,7 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import android.Manifest
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.operations.suite.ui.SuiteNotifications
 import android.net.Uri
 import android.provider.Settings
 import android.view.autofill.AutofillManager
@@ -207,6 +211,8 @@ fun SecretsSettingsScreen(store: VaultStore, prefs: SecretsPrefs, onImport: () -
 
         AutofillCard()
 
+        CodeFollowUpCard(prefs)
+
         PasskeyCard()
 
         SettingsCard(
@@ -337,6 +343,74 @@ fun SecretsSettingsScreen(store: VaultStore, prefs: SecretsPrefs, onImport: () -
             },
             dismissButton = { TextButton(onClick = { destroying = false }) { Text("Keep it") } }
         )
+    }
+}
+
+/**
+ * What happens after autofill puts in a password that has a second factor.
+ *
+ * Two switches rather than one, because they answer different worries: the clipboard is the fast
+ * path and the one somebody careful about shared buffers may not want; the notification is the
+ * fallback and the one somebody who hates notifications will not. Either alone still leaves the
+ * code in the next screen's autofill list. See `TwoFactorFollowUp`.
+ */
+@Composable
+private fun CodeFollowUpCard(prefs: SecretsPrefs) {
+    val context = LocalContext.current
+    var autoCopy by remember { mutableStateOf(prefs.codeAutoCopy) }
+    var notify by remember { mutableStateOf(prefs.codeNotification) }
+    var allowed by remember { mutableStateOf(SuiteNotifications.granted(context)) }
+
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        allowed = it
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Two-factor codes after autofill", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "When autofill fills a password that has a code and the site asks for it on the " +
+                    "next screen, the code box there offers it at the top of its list.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            SwitchRow(
+                title = "Copy the code",
+                body = "Put it on the clipboard as the password goes in, ready to paste.",
+                checked = autoCopy,
+                onChange = {
+                    autoCopy = it
+                    prefs.codeAutoCopy = it
+                }
+            )
+            SwitchRow(
+                title = "Show a notification",
+                body = if (notify && !allowed) {
+                    "Notifications are off for this app, so none will show."
+                } else {
+                    "With a Copy button that copies the current code, for when the first one has run out."
+                },
+                checked = notify,
+                onChange = {
+                    notify = it
+                    prefs.codeNotification = it
+                    if (it && !SuiteNotifications.granted(context)) {
+                        askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, body: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 

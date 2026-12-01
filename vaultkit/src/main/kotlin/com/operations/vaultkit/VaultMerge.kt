@@ -68,7 +68,10 @@ object VaultMerge {
                 continue
             }
             val winner = if (other.updatedAt > ours.updatedAt) other else ours
-            merged += winner
+            // When an item was last used is not an edit and does not decide the winner, but the
+            // later of the two is the true one whichever copy won.
+            val lastUsed = listOfNotNull(ours.lastUsedAt, other.lastUsedAt).maxOrNull()
+            merged += if (winner.isDeleted || winner.lastUsedAt == lastUsed) winner else winner.copy(lastUsedAt = lastUsed)
             when {
                 winner === ours || winner == ours -> unchanged++
                 winner.isDeleted && !ours.isDeleted -> deleted++

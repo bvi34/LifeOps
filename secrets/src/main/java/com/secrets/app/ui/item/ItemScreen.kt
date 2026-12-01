@@ -1,6 +1,5 @@
 package com.secrets.app.ui.item
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,8 +16,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -66,7 +63,6 @@ import com.operations.vaultkit.VaultField
 import com.operations.vaultkit.VaultItem
 import com.operations.vaultkit.VaultItemKind
 import com.operations.vaultkit.VaultPasskey
-import com.operations.vaultkit.VaultSecretVersion
 import com.secrets.app.data.SecretsPrefs
 import com.secrets.app.data.VaultStore
 import com.secrets.app.ui.common.SecretClipboard
@@ -106,15 +102,28 @@ class ItemViewModel(
     data class State(
         val item: VaultItem,
         val isNew: Boolean,
+        /** The item as it was opened (or last saved) — what "dirty" and "cancel" are measured from. */
+        val original: VaultItem = item,
         val dirty: Boolean = false,
-        val gone: Boolean = false
+        val gone: Boolean = false,
+        /**
+         * Whether the password box is open.
+         *
+         * Shut by default on an item that already has a password: the screen shows that password
+         * masked, with reveal and copy, and a box to type a replacement only appears behind *New
+         * password*. A password that is always one stray keystroke from being overwritten is not
+         * one anybody should be looking at in an editable field. Open from the start on a new item,
+         * or one with no password yet, because there is nothing there to protect.
+         */
+        val editingSecret: Boolean = isNew || item.secret.isEmpty(),
+        /** What has been typed into the box. Empty means "keep the old one", not "blank it". */
+        val draftSecret: String = ""
     )
 
     private val _state = MutableStateFlow(
-        State(
-            item = store.document.value?.item(itemId.orEmpty()) ?: blank(),
-            isNew = itemId == null || store.document.value?.item(itemId) == null
-        )
+        (store.document.value?.item(itemId.orEmpty()) ?: blank()).let { item ->
+            State(item = item, isNew = itemId == null || store.document.value?.item(itemId) == null)
+        }
     )
     val state: StateFlow<State> = _state.asStateFlow()
 
@@ -124,12 +133,36 @@ class ItemViewModel(
     }
 
     private fun edit(block: (VaultItem) -> VaultItem) {
-        _state.value = _state.value.copy(item = block(_state.value.item), dirty = true)
+        val current = _state.value
+        val item = block(current.item)
+        // Measured against what was opened, so opening "New password" and cancelling it — or typing
+        // and deleting — does not leave a save behind that changes nothing but the timestamp.
+        _state.value = current.copy(item = item, dirty = item != current.original)
     }
 
     fun setTitle(value: String) = edit { it.copy(title = value) }
     fun setUsername(value: String) = edit { it.copy(username = value) }
-    fun setSecret(value: String) = edit { it.copy(secret = value) }
+    /**
+     * Type into the password box. An empty box keeps the password the item already had, so opening
+     * *New password* and saving without typing anything does not wipe it.
+     */
+    fun setSecret(value: String) {
+        _state.value = _state.value.copy(draftSecret = value)
+        val original = _state.value.original.secret
+        edit { it.copy(secret = value.ifEmpty { original }) }
+    }
+
+    /** Open the box for a replacement password. */
+    fun startNewSecret() {
+        _state.value = _state.value.copy(editingSecret = true, draftSecret = "")
+    }
+
+    /** Close the box and put the password back to what it was. */
+    fun cancelNewSecret() {
+        val original = _state.value.original.secret
+        _state.value = _state.value.copy(editingSecret = false, draftSecret = "")
+        edit { it.copy(secret = original) }
+    }
     fun setUrl(value: String) = edit { it.copy(url = value) }
     fun setNote(value: String) = edit { it.copy(note = value) }
     fun setKind(kind: VaultItemKind) = edit { it.copy(kind = kind) }
@@ -149,7 +182,20 @@ class ItemViewModel(
         item.copy(fields = item.fields.filterIndexed { i, _ -> i != index })
     }
 
-    fun generate() = edit { it.copy(secret = PasswordGenerator.password(PasswordRecipe.DEFAULT).value) }
+    fun generate() = setSecret(PasswordGenerator.password(PasswordRecipe.DEFAULT).value)
+
+    /**
+     * Note that something on this item was just used — copied off this screen.
+     *
+     * Written straight to the vault rather than waiting for Save, because it is not an edit: it is
+     * true whether or not the edits on screen are kept. The save that may follow does not undo it
+     * (see `VaultItem.keepingReplaced`).
+     */
+    fun markUsed() {
+        if (_state.value.isNew) return
+        val id = _state.value.item.id
+        viewModelScope.launch { store.mutate { it.markUsed(id, System.currentTimeMillis()) } }
+    }
 
     /**
      * Take a second-factor seed, in either shape a site hands one over.
@@ -198,7 +244,10 @@ class ItemViewModel(
         viewModelScope.launch {
             val now = System.currentTimeMillis()
             store.mutate { it.upsert(item.copy(updatedAt = now), now) }
-            _state.value = current.copy(dirty = false)
+            // Re-read rather than keep the copy on screen: the save may have filed the old password
+            // in the history, and the history is what the next look at this item should show.
+            val saved = store.document.value?.item(item.id) ?: item
+            _state.value = State(item = saved, isNew = false)
             onDone()
         }
     }
@@ -232,8 +281,16 @@ fun ItemScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var kindMenu by remember { mutableStateOf(false) }
 
+    var showHistory by remember { mutableStateOf(false) }
+
     fun copy(label: String, value: String) {
         SecretClipboard.copy(context, label, value, prefs.clipboardClearSeconds)
+    }
+
+    /** A copy of something that signs in — which is what "last used" means for this item. */
+    fun copyToUse(label: String, value: String) {
+        copy(label, value)
+        vm.markUsed()
     }
 
     Column(
@@ -280,7 +337,7 @@ fun ItemScreen(
                 capitalise = KeyboardCapitalization.None,
                 trailing = {
                     if (item.username.isNotBlank()) {
-                        IconButton(onClick = { copy("Username", item.username) }) {
+                        IconButton(onClick = { copyToUse("Username", item.username) }) {
                             Icon(Icons.Filled.ContentCopy, contentDescription = "Copy username")
                         }
                     }
@@ -293,29 +350,15 @@ fun ItemScreen(
         // A passkey is the credential; there is no password beside it to set, and a "Set key" box
         // under one would invite somebody to type over a private key.
         if (!item.hasPasskey) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecretValue(
-                        value = item.secret,
-                        label = item.kind.secretLabel,
-                        onCopy = { copy(item.kind.secretLabel, item.secret) }
-                    )
-                    SuiteTextField(
-                        label = "Set ${item.kind.secretLabel.lowercase()}",
-                        value = item.secret,
-                        onValueChange = vm::setSecret,
-                        capitalise = KeyboardCapitalization.None,
-                        trailing = {
-                            IconButton(onClick = vm::generate) {
-                                Icon(Icons.Filled.Casino, contentDescription = "Generate")
-                            }
-                        }
-                    )
-                    if (item.secret.isNotEmpty()) {
-                        StrengthBar(secret = item.secret)
-                    }
-                }
-            }
+            SecretCard(
+                state = state,
+                onCopy = { copyToUse(item.kind.secretLabel, state.original.secret) },
+                onHistory = { showHistory = true },
+                onNew = vm::startNewSecret,
+                onType = vm::setSecret,
+                onGenerate = vm::generate,
+                onCancel = vm::cancelNewSecret
+            )
         }
 
         // Offered for anything a person owns. A mirrored credential is read back by the app that
@@ -326,6 +369,7 @@ fun ItemScreen(
             TotpSection(
                 config = item.totp,
                 clipboardClearSeconds = prefs.clipboardClearSeconds,
+                onCopied = vm::markUsed,
                 onSet = vm::setTotp,
                 onClear = vm::clearTotp
             )
@@ -395,15 +439,6 @@ fun ItemScreen(
             onValueChange = vm::setNote
         )
 
-        if (item.history.isNotEmpty()) {
-            HistoryCard(
-                history = item.history,
-                secretLabel = item.kind.secretLabel,
-                onCopy = { value -> copy("Previous ${item.kind.secretLabel.lowercase()}", value) },
-                onForget = vm::clearHistory
-            )
-        }
-
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = { vm.save(onDone) }) { Text(if (state.isNew) "Add" else "Save") }
             if (!state.isNew) {
@@ -412,6 +447,16 @@ fun ItemScreen(
         }
 
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (showHistory) {
+        HistoryDialog(
+            item = item,
+            current = state.original,
+            onCopy = { value -> copy("Previous ${item.kind.secretLabel.lowercase()}", value) },
+            onForget = vm::clearHistory,
+            onDismiss = { showHistory = false }
+        )
     }
 
     if (confirmDelete) {
@@ -496,13 +541,19 @@ private fun ManagedBanner(item: VaultItem) {
 private fun TotpSection(
     config: TotpConfig?,
     clipboardClearSeconds: Int,
+    onCopied: () -> Unit,
     onSet: (String) -> Boolean,
     onClear: () -> Unit
 ) {
     if (config == null) {
         AddTotpCard(onSet = onSet)
     } else {
-        TotpCard(config = config, clipboardClearSeconds = clipboardClearSeconds, onClear = onClear)
+        TotpCard(
+            config = config,
+            clipboardClearSeconds = clipboardClearSeconds,
+            onCopied = onCopied,
+            onClear = onClear
+        )
     }
 }
 
@@ -521,6 +572,7 @@ private fun TotpSection(
 private fun TotpCard(
     config: TotpConfig,
     clipboardClearSeconds: Int,
+    onCopied: () -> Unit,
     onClear: () -> Unit
 ) {
     val context = LocalContext.current
@@ -594,6 +646,7 @@ private fun TotpCard(
                         // which is a setting rather than an oversight.
                         val clearIn = if (clipboardClearSeconds == 0) 0 else code.secondsRemaining
                         SecretClipboard.copy(context, "Code", code.digits, clearIn)
+                        onCopied()
                     }) {
                         Icon(Icons.Filled.ContentCopy, contentDescription = "Copy the code")
                     }
@@ -744,7 +797,93 @@ private fun AddTotpCard(onSet: (String) -> Boolean) {
 }
 
 /**
- * The passwords this item used to have.
+ * The password, in the three parts a person actually wants from it.
+ *
+ *  - **The one that works**, masked, with reveal and copy — what somebody opening a login is there
+ *    for nine times in ten.
+ *  - **History** — the ones that used to work, and when each stopped. See [HistoryDialog].
+ *  - **New password** — a box to type a replacement, with the generator beside it. Behind a button
+ *    rather than always open, so the working password is never sitting in an editable field one
+ *    stray keystroke from being lost. Cancel puts it back; nothing changes until Save, and when it
+ *    does the old one goes into the history on its own.
+ *
+ * A new item, or one with no password yet, skips straight to the box: there is nothing to reveal,
+ * copy or protect.
+ */
+@Composable
+private fun SecretCard(
+    state: ItemViewModel.State,
+    onCopy: () -> Unit,
+    onHistory: () -> Unit,
+    onNew: () -> Unit,
+    onType: (String) -> Unit,
+    onGenerate: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val item = state.item
+    val label = item.kind.secretLabel
+    val hasCurrent = state.original.secret.isNotEmpty()
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (hasCurrent) {
+                SecretValue(
+                    value = state.original.secret,
+                    label = if (state.editingSecret) "Current ${label.lowercase()}" else label,
+                    onCopy = onCopy
+                )
+            }
+
+            if (state.editingSecret) {
+                SuiteTextField(
+                    label = if (hasCurrent) "New ${label.lowercase()}" else label,
+                    value = state.draftSecret,
+                    onValueChange = onType,
+                    capitalise = KeyboardCapitalization.None,
+                    supporting = if (hasCurrent) {
+                        "Replaces the current one when you save. The old one is kept in the history."
+                    } else {
+                        null
+                    },
+                    trailing = {
+                        IconButton(onClick = onGenerate) {
+                            Icon(Icons.Filled.Casino, contentDescription = "Generate")
+                        }
+                    }
+                )
+                if (state.draftSecret.isNotEmpty()) {
+                    StrengthBar(secret = state.draftSecret)
+                }
+            }
+
+            if (hasCurrent) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // A mirrored credential is replaced by its app on a schedule and keeps no
+                    // history (see VaultItem.history), so there is nothing behind this button.
+                    if (!item.isManaged && !state.isNew) {
+                        OutlinedButton(onClick = onHistory) {
+                            Icon(Icons.Filled.History, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("History")
+                        }
+                    }
+                    if (state.editingSecret) {
+                        TextButton(onClick = onCancel) { Text("Cancel") }
+                    } else {
+                        OutlinedButton(onClick = onNew) {
+                            Icon(Icons.Filled.Add, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("New ${label.lowercase()}")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The passwords this item used to have, and when each was changed.
  *
  * ## Why this is in a password manager and not an oversight in one
  *
@@ -754,68 +893,79 @@ private fun AddTotpCard(onSet: (String) -> Boolean) {
  * Each of those is ten seconds' work for a person who can see what the password was this morning,
  * and an account-recovery phone call for a person who cannot.
  *
- * ## And why it is folded shut
+ * ## And why it is behind a button
  *
- * Because it is reference material, not the item. Somebody opening a login wants the password that
- * works; the ones that no longer do are worth keeping and are not worth being in the way. Each is
- * masked like any other secret and revealed one at a time, so a screenshot of this card open is not
- * a screenshot of five passwords.
+ * Because it is reference material, not the item. Each is masked like any other secret and revealed
+ * one at a time, so a screenshot of this open is not a screenshot of five passwords.
  */
 @Composable
-private fun HistoryCard(
-    history: List<VaultSecretVersion>,
-    secretLabel: String,
+private fun HistoryDialog(
+    item: VaultItem,
+    current: VaultItem,
     onCopy: (String) -> Unit,
-    onForget: () -> Unit
+    onForget: () -> Unit,
+    onDismiss: () -> Unit
 ) {
-    var open by remember { mutableStateOf(false) }
+    val label = item.kind.secretLabel.lowercase()
+    val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+    val history = item.history
+    // The current password was set when the newest one in the history was replaced — or, with no
+    // history, when the item was made.
+    val currentSince = current.history.firstOrNull()?.replacedAt ?: current.createdAt.takeIf { it > 0 }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().clickable { open = !open },
-                verticalAlignment = Alignment.CenterVertically
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Filled.History, contentDescription = null) },
+        title = { Text("${item.kind.secretLabel} history") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(Icons.Filled.History, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = if (history.size == 1) {
-                            "One previous ${secretLabel.lowercase()}"
-                        } else {
-                            "${history.size} previous ${secretLabel.lowercase()}s"
-                        },
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = "Kept here so a change that did not take can be undone.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    imageVector = if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = if (open) "Hide" else "Show"
-                )
-            }
-
-            if (open) {
-                history.forEach { version ->
-                    SecretValue(
-                        value = version.secret,
-                        label = "Replaced ${DateFormat.getDateInstance().format(Date(version.replacedAt))}",
-                        onCopy = { onCopy(version.secret) }
-                    )
-                }
-                TextButton(onClick = onForget) { Text("Forget these") }
                 Text(
-                    text = "Forgetting takes effect when you save.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline
+                    text = if (currentSince != null) {
+                        "Current $label set ${format.format(Date(currentSince))}."
+                    } else {
+                        "Current $label: no date recorded."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (history.isEmpty()) {
+                    Text(
+                        text = if (current.history.isNotEmpty()) {
+                            "Previous ${label}s will be forgotten when you save."
+                        } else {
+                            "No previous ${label}s yet. When you replace this one, the old one is kept " +
+                                "here so a change that did not take can be undone."
+                        },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    history.forEach { version ->
+                        SecretValue(
+                            value = version.secret,
+                            label = "Changed ${format.format(Date(version.replacedAt))}",
+                            onCopy = { onCopy(version.secret) }
+                        )
+                    }
+                    Text(
+                        text = "Keeps the last ${VaultItem.HISTORY_LIMIT}. Forgetting takes effect when you save.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
             }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
+        },
+        dismissButton = if (history.isNotEmpty()) {
+            { TextButton(onClick = onForget) { Text("Forget these") } }
+        } else {
+            null
         }
-    }
+    )
 }
 
 /**

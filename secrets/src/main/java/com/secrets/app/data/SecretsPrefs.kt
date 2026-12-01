@@ -61,6 +61,25 @@ class SecretsPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_SHOW_MANAGED, true)
         set(value) = prefs.edit().putBoolean(KEY_SHOW_MANAGED, value).apply()
 
+    /**
+     * After filling a password that has a second factor, put the code on the clipboard (as
+     * 1Password does), ready for the next screen. On by default: it is the thing that makes a
+     * two-step sign-in one step.
+     */
+    var codeAutoCopy: Boolean
+        get() = prefs.getBoolean(KEY_CODE_COPY, true)
+        set(value) = prefs.edit().putBoolean(KEY_CODE_COPY, value).apply()
+
+    /** ...and post a notification with a Copy button. See `TwoFactorFollowUp`. */
+    var codeNotification: Boolean
+        get() = prefs.getBoolean(KEY_CODE_NOTIFY, true)
+        set(value) = prefs.edit().putBoolean(KEY_CODE_NOTIFY, value).apply()
+
+    /** How the list is ordered — a [com.operations.vaultkit.VaultSort] key. */
+    var sort: String?
+        get() = prefs.getString(KEY_SORT, null)
+        set(value) = prefs.edit().putString(KEY_SORT, value).apply()
+
     private companion object {
         /** Collected by the backup contributor, which matches on the `secrets` prefix. */
         const val NAME = "secrets_prefs"
@@ -70,6 +89,9 @@ class SecretsPrefs(context: Context) {
         const val KEY_CLIPBOARD_CLEAR = "clipboard_clear_seconds"
         const val KEY_LAST_TAB = "last_tab"
         const val KEY_SHOW_MANAGED = "show_managed"
+        const val KEY_SORT = "list_sort"
+        const val KEY_CODE_COPY = "code_auto_copy"
+        const val KEY_CODE_NOTIFY = "code_notification"
 
         const val DEFAULT_AUTO_LOCK_MINUTES = 5
         const val DEFAULT_CLIPBOARD_SECONDS = 90

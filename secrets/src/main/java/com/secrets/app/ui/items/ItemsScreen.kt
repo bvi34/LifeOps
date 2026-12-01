@@ -9,22 +9,32 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.text.format.DateUtils
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -35,6 +45,7 @@ import com.operations.vaultkit.VaultGroups
 import com.operations.vaultkit.VaultItem
 import com.operations.vaultkit.VaultItemKind
 import com.operations.vaultkit.VaultSearch
+import com.operations.vaultkit.VaultSort
 import com.secrets.app.data.SecretsPrefs
 import com.secrets.app.data.VaultStore
 import com.secrets.app.ui.common.ownerLabel
@@ -62,6 +73,7 @@ class ItemsViewModel(
     data class State(
         val query: String = "",
         val filter: Filter = Filter.ALL,
+        val sort: VaultSort = VaultSort.NAME,
         /**
          * What the list draws: one row per site, or per item where a site has only one.
          *
@@ -80,7 +92,12 @@ class ItemsViewModel(
         val items: List<VaultItem> get() = VaultGroups.flatten(rows)
     }
 
-    private val _state = MutableStateFlow(State(filter = if (prefs.showManaged) Filter.ALL else Filter.MINE))
+    private val _state = MutableStateFlow(
+        State(
+            filter = if (prefs.showManaged) Filter.ALL else Filter.MINE,
+            sort = VaultSort.fromKey(prefs.sort)
+        )
+    )
     val state: StateFlow<State> = _state.asStateFlow()
 
     /** Recompute from the document. Called on every document change and on every keystroke. */
@@ -93,11 +110,15 @@ class ItemsViewModel(
             Filter.MANAGED -> live.filter { it.isManaged }
         }
         val query = _state.value.query
+        val sort = _state.value.sort
         val found = VaultSearch.search(filtered, query)
         val rows = if (query.isBlank()) {
-            VaultGroups.group(found)
+            VaultGroups.group(found, sort)
         } else {
-            found.map { VaultGroups.Row(site = null, items = listOf(it)) }
+            // A search is ranked by how well each item matches — unless somebody has asked for a
+            // date order, in which case "the bank login I used last" is the question being asked.
+            val ordered = if (sort == VaultSort.NAME) found else found.sortedWith(sort.itemOrder)
+            ordered.map { VaultGroups.Row(site = null, items = listOf(it)) }
         }
         _state.value = _state.value.copy(
             rows = rows,
@@ -124,6 +145,12 @@ class ItemsViewModel(
     fun onFilter(filter: Filter) {
         _state.value = _state.value.copy(filter = filter)
         prefs.showManaged = filter != Filter.MINE
+        refresh()
+    }
+
+    fun onSort(sort: VaultSort) {
+        _state.value = _state.value.copy(sort = sort)
+        prefs.sort = sort.key
         refresh()
     }
 
@@ -158,7 +185,10 @@ fun ItemsScreen(vm: ItemsViewModel, store: VaultStore, onOpen: (String) -> Unit)
         )
 
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             ItemsViewModel.Filter.entries.forEach { filter ->
                 FilterChip(
                     selected = state.filter == filter,
@@ -166,6 +196,8 @@ fun ItemsScreen(vm: ItemsViewModel, store: VaultStore, onOpen: (String) -> Unit)
                     label = { Text(filter.label) }
                 )
             }
+            Spacer(Modifier.weight(1f))
+            SortMenu(sort = state.sort, onSort = vm::onSort)
         }
 
         Spacer(Modifier.height(8.dp))
@@ -177,7 +209,7 @@ fun ItemsScreen(vm: ItemsViewModel, store: VaultStore, onOpen: (String) -> Unit)
                 for (row in state.rows) {
                     if (!row.isGroup) {
                         item(key = row.lead.id) {
-                            ItemRow(item = row.lead, onOpen = { onOpen(row.lead.id) })
+                            ItemRow(item = row.lead, sort = state.sort, onOpen = { onOpen(row.lead.id) })
                         }
                         continue
                     }
@@ -191,6 +223,7 @@ fun ItemsScreen(vm: ItemsViewModel, store: VaultStore, onOpen: (String) -> Unit)
                         items(row.items, key = { it.id }) { item ->
                             ItemRow(
                                 item = item,
+                                sort = state.sort,
                                 onOpen = { onOpen(item.id) },
                                 inset = true
                             )
@@ -246,7 +279,7 @@ private fun SiteRow(row: VaultGroups.Row, open: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun ItemRow(item: VaultItem, onOpen: () -> Unit, inset: Boolean = false) {
+private fun ItemRow(item: VaultItem, sort: VaultSort, onOpen: () -> Unit, inset: Boolean = false) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -265,6 +298,15 @@ private fun ItemRow(item: VaultItem, onOpen: () -> Unit, inset: Boolean = false)
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                // Under a date order, the date the list is sorted by — otherwise the order looks
+                // arbitrary to somebody who cannot see why the wifi password is above the bank.
+                dateLineFor(item, sort)?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline
                     )
                 }
             }
@@ -295,6 +337,49 @@ private fun subtitleFor(item: VaultItem): String? = when {
     item.username.isNotBlank() -> item.username
     item.kind != VaultItemKind.LOGIN -> item.kind.label
     else -> null
+}
+
+private fun dateLineFor(item: VaultItem, sort: VaultSort): String? = when (sort) {
+    VaultSort.NAME -> null
+    VaultSort.CREATED -> item.createdAt.takeIf { it > 0 }?.let { "Added ${relative(it)}" }
+    VaultSort.LAST_USED -> item.lastUsedAt?.let { "Used ${relative(it)}" } ?: "Never used"
+}
+
+private fun relative(time: Long): String =
+    DateUtils.getRelativeTimeSpanString(
+        time,
+        System.currentTimeMillis(),
+        DateUtils.MINUTE_IN_MILLIS,
+        DateUtils.FORMAT_ABBREV_RELATIVE
+    ).toString()
+
+/** The order the list is drawn in, behind one button rather than three more chips. */
+@Composable
+private fun SortMenu(sort: VaultSort, onSort: (VaultSort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box {
+        TextButton(onClick = { open = true }) {
+            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null)
+            Spacer(Modifier.width(4.dp))
+            Text(sort.label)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            VaultSort.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    onClick = {
+                        open = false
+                        onSort(option)
+                    },
+                    trailingIcon = if (option == sort) {
+                        { Icon(Icons.Filled.Check, contentDescription = "Selected") }
+                    } else {
+                        null
+                    }
+                )
+            }
+        }
+    }
 }
 
 @Composable

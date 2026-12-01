@@ -634,6 +634,19 @@ It is not folders, and the difference is the whole design:
   vault and all of the *From apps* filter, which is why the grouping has to be invisible when it has
   nothing to do.
 
+### Sorted by name, by when it was added, or by when it was last used
+
+The list sorts by name (favourites first) unless somebody picks **Created** or **Last used** from the
+sort button, which is remembered. The two date orders are newest first and pin nothing, and each row
+then shows the date it is sorted by. In a date order a site group sits where its newest member would.
+
+*Last used* is `VaultItem.lastUsedAt`, set by `VaultDocument.markUsed` when the password, username or
+second-factor code is copied off the item screen, when a row is picked to autofill (the service reads
+its own fill-event history on the next request, each row carrying its item's id), or when a passkey
+signs in. It is metadata, not an edit: it does not move `updatedAt`, writes no history, does not
+decide a merge (the later of the two copies' uses is kept whichever wins), is not on the format
+version ladder, and is not undone by saving an editor's copy that was read before the use.
+
 ## The device shortcut, and why it is not a contradiction
 
 The argument above is that a key bound to one phone's hardware dies with that phone. The fingerprint
@@ -733,6 +746,16 @@ sealed body, bounded, shown on the screen that owns the item, masked like any ot
 one at a time, and thrown away from that screen by a button that says so — which, like every other
 edit here, takes effect on Save rather than under the finger.
 
+### Where it lives on the screen
+
+The password on an item is three things, not one text box. The working password is shown masked,
+with reveal and copy. **History** opens the previous ones, each masked, each dated with when it was
+changed, and says when the current one was set. **New password** opens a box for a replacement, with
+the generator beside it; Cancel puts the old one back, an empty box keeps it, and Save files it in
+the history. The box used to be always open under the masked value, which meant the one password
+that works sat in an editable field, one stray keystroke from being replaced. A new item, or one
+with no password yet, opens with the box showing, because there is nothing there yet to protect.
+
 **The mirrored credentials do not get one.** An app's access token is dead the moment it rotates, so
 keeping it would be storing a secret that opens nothing; worse, those rotate on somebody else's
 schedule rather than when a person decides something, so a history of them would be an unbounded
@@ -813,6 +836,34 @@ arrives while the vault is shut, either — the pending-write queue exists for a
 credential, which that app still holds and can re-file, whereas a sign-in typed into somebody else's
 form exists nowhere else, and holding it in memory until an unlock that may never come would be
 pretending to have saved it. It says so and declines.
+
+### The code, after the password
+
+Most sites with a second factor ask for it on the screen *after* the password, so filling the
+password was only half a sign-in. Now, when autofill fills a login that has a code and the form had
+no box for one, `TwoFactorFollowUp` does three things:
+
+- **Copies the code** (as 1Password does), ready to paste. It follows the clipboard-clearing
+  setting.
+- **Posts a notification** with a Copy button that works out the *current* code when it is pressed.
+  The notification shows no digits (it may be on a lock screen, and a printed code is wrong half a
+  minute later) and goes away after five minutes or once the code is filled.
+- **Offers "Two-factor code" at the top of the next code box's autofill list**, on the same site
+  (same registrable domain, so `login.` → `mfa.` counts) or in the same app, within five minutes.
+  That rule is `CodeFollowUp` in :vaultkit, which is tested. The row is authenticated, so the code is
+  worked out when it is tapped. A box only named like a code box (`verification_code`, "Enter the
+  6-digit code") is trusted for this and nowhere else.
+
+The system fills a plain autofill row itself and does not tell the service when, so a login with a
+code is routed through `AutofillAuthActivity` (mode `item`). With the vault open it answers before
+drawing anything (the theme is translucent), and with the vault shut it shows the unlock screen
+first. What is remembered between the two screens is an item id and where it was filled, held in
+memory, never a code. Both the copy and the notification can be turned off in Settings.
+
+**This is not push approval.** Duo, Microsoft Authenticator and Okta Verify send their "Approve
+sign-in?" prompts to their own app through their own servers. That is not an open standard, no other
+app can enrol to receive them, and this module has no network anyway. For phishing-resistant
+one-tap sign-in, passkeys are the answer this app already has.
 
 ## Passkeys
 

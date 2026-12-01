@@ -1,6 +1,8 @@
 package com.secrets.app.autofill
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.IntentSender
 import android.service.autofill.Dataset
 import android.service.autofill.Field
 import android.service.autofill.Presentations
@@ -10,6 +12,7 @@ import com.operations.vaultkit.AutofillMatch
 import com.operations.vaultkit.Totp
 import com.operations.vaultkit.VaultItem
 import com.secrets.app.R
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * One vault item, turned into a row the system can show and a set of values it can type.
@@ -25,8 +28,24 @@ internal object AutofillDatasets {
      * Returning null rather than an empty dataset matters: a row in the dropdown that does nothing
      * when tapped is worse than no row, because the person has already decided to trust it by then.
      */
-    fun build(context: Context, form: AutofillForm.Parsed, item: VaultItem): Dataset? {
-        val builder = Dataset.Builder(presentation(context, item))
+    fun build(
+        context: Context,
+        form: AutofillForm.Parsed,
+        item: VaultItem,
+        followUp: Boolean = true
+    ): Dataset? {
+        // The id comes back in the service's fill-event history when this row is picked, which is
+        // how "last used" learns about a fill without the dataset needing to open anything.
+        val builder = Dataset.Builder(presentation(context, item)).setId(item.id)
+
+        // A login with a second factor, on a form with no box for the code: the code will be asked
+        // for on the next screen. Routing the pick through the auth screen is the only way to find
+        // out *when* it was picked — the system fills a plain row itself and says nothing — and the
+        // auth screen answers at once, without drawing anything, while the vault is open. See
+        // [TwoFactorFollowUp] for what it then does.
+        if (followUp && item.hasTotp && form.otpId == null) {
+            builder.setAuthentication(sender(context, form, AutofillAuthActivity.MODE_ITEM, item.id))
+        }
         var filled = false
 
         fun fill(id: android.view.autofill.AutofillId, value: String) {
@@ -50,6 +69,45 @@ internal object AutofillDatasets {
         if (!filled) return null
         return runCatching { builder.build() }.getOrNull()
     }
+
+    /**
+     * "Two-factor code" — the row offered on the screen after a password was filled.
+     *
+     * Authenticated, so the code is worked out when it is tapped rather than when the row was
+     * built: a dropdown can sit open for longer than one code lasts.
+     */
+    fun code(context: Context, form: AutofillForm.Parsed, item: VaultItem, codeId: android.view.autofill.AutofillId): Dataset? {
+        val row = row(
+            context,
+            context.getString(R.string.secrets_autofill_code),
+            listOfNotNull(item.title.takeIf { it.isNotBlank() }, item.username.takeIf { it.isNotBlank() })
+                .joinToString(" · ")
+                .ifEmpty { context.getString(R.string.secrets_autofill_code_detail) }
+        )
+        return runCatching {
+            Dataset.Builder(presentation(row))
+                .setId(item.id)
+                // A placeholder until the auth screen answers with the real one.
+                .setField(codeId, Field.Builder().setValue(AutofillValue.forText("")).build())
+                .setAuthentication(
+                    sender(context, form.copy(otpId = codeId), AutofillAuthActivity.MODE_CODE, item.id)
+                )
+                .build()
+        }.getOrNull()
+    }
+
+    /** One counter for every PendingIntent autofill makes, so no two share a request code. */
+    val REQUESTS = AtomicInteger(0)
+
+    fun sender(context: Context, form: AutofillForm.Parsed, mode: String, itemId: String? = null): IntentSender =
+        PendingIntent.getActivity(
+            context,
+            REQUESTS.incrementAndGet(),
+            AutofillAuthActivity.intent(context, form, mode, itemId),
+            // Mutable because the platform adds its own extras to this intent on the way out; an
+            // immutable one is rejected outright.
+            PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE
+        ).intentSender
 
     /**
      * The dropdown row, wrapped for the API this floor allows.
