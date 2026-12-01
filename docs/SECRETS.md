@@ -837,6 +837,34 @@ credential, which that app still holds and can re-file, whereas a sign-in typed 
 form exists nowhere else, and holding it in memory until an unlock that may never come would be
 pretending to have saved it. It says so and declines.
 
+### The code, after the password
+
+Most sites with a second factor ask for it on the screen *after* the password, so filling the
+password was only half a sign-in. Now, when autofill fills a login that has a code and the form had
+no box for one, `TwoFactorFollowUp` does three things:
+
+- **Copies the code** (as 1Password does), ready to paste. It follows the clipboard-clearing
+  setting.
+- **Posts a notification** with a Copy button that works out the *current* code when it is pressed.
+  The notification shows no digits (it may be on a lock screen, and a printed code is wrong half a
+  minute later) and goes away after five minutes or once the code is filled.
+- **Offers "Two-factor code" at the top of the next code box's autofill list**, on the same site
+  (same registrable domain, so `login.` → `mfa.` counts) or in the same app, within five minutes.
+  That rule is `CodeFollowUp` in :vaultkit, which is tested. The row is authenticated, so the code is
+  worked out when it is tapped. A box only named like a code box (`verification_code`, "Enter the
+  6-digit code") is trusted for this and nowhere else.
+
+The system fills a plain autofill row itself and does not tell the service when, so a login with a
+code is routed through `AutofillAuthActivity` (mode `item`). With the vault open it answers before
+drawing anything (the theme is translucent), and with the vault shut it shows the unlock screen
+first. What is remembered between the two screens is an item id and where it was filled, held in
+memory, never a code. Both the copy and the notification can be turned off in Settings.
+
+**This is not push approval.** Duo, Microsoft Authenticator and Okta Verify send their "Approve
+sign-in?" prompts to their own app through their own servers. That is not an open standard, no other
+app can enrol to receive them, and this module has no network anyway. For phishing-resistant
+one-tap sign-in, passkeys are the answer this app already has.
+
 ## Passkeys
 
 A passkey is a key pair. The site keeps the public half; the private half **is** the credential, and

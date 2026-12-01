@@ -34,7 +34,13 @@ object AutofillForm {
         val webDomain: String?,
         val usernameId: AutofillId? = null,
         val passwordId: AutofillId? = null,
-        val otpId: AutofillId? = null
+        val otpId: AutofillId? = null,
+        /**
+         * A field that *might* be where a code goes — named or hinted like one, but not declared as
+         * one. Never filled on its own say-so (a "promo code" box is also called a code); only used
+         * for the step straight after a password was filled on the same site, see `CodeFollowUp`.
+         */
+        val codeLikeId: AutofillId? = null
     ) {
         /** Is there anything here worth offering a credential for? */
         val fillable: Boolean get() = passwordId != null || usernameId != null || otpId != null
@@ -90,7 +96,11 @@ object AutofillForm {
                 FieldKind.USERNAME -> if (found.usernameId == null) found.copy(usernameId = id) else found
                 FieldKind.PASSWORD -> if (found.passwordId == null) found.copy(passwordId = id) else found
                 FieldKind.OTP -> if (found.otpId == null) found.copy(otpId = id) else found
-                null -> found
+                null -> if (found.codeLikeId == null && looksLikeCode(node.idEntry, node.hint, node.inputType)) {
+                    found.copy(codeLikeId = id)
+                } else {
+                    found
+                }
             }
         }
 
@@ -99,6 +109,21 @@ object AutofillForm {
         }
         return found
     }
+
+    /**
+     * Named like a verification code, or a short number box. Deliberately loose — see
+     * [Parsed.codeLikeId] for why that is safe.
+     */
+    fun looksLikeCode(idEntry: String?, hint: String?, inputType: Int): Boolean {
+        val text = listOfNotNull(idEntry, hint).joinToString(" ").lowercase()
+        if (CODE_WORDS.any { it in text }) return true
+        return (inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_NUMBER &&
+            text.isBlank()
+    }
+
+    private val CODE_WORDS = listOf(
+        "code", "otp", "2fa", "mfa", "totp", "verification", "verify", "authenticator", "one-time", "token"
+    )
 
     private fun htmlTypeOf(node: AssistStructure.ViewNode): String? =
         node.htmlInfo

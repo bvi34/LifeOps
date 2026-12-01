@@ -5,6 +5,8 @@ import android.view.View
 import com.secrets.app.autofill.AutofillForm.FieldKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /**
@@ -145,5 +147,16 @@ class AutofillFormTest {
         assertEquals(false, nothing.fillable)
         assertEquals(false, nothing.savable)
         assertEquals(0, nothing.ids.size)
+    }
+
+    @Test
+    fun `a box named like a code looks like one, without being classified as one`() {
+        assertTrue(AutofillForm.looksLikeCode("verification_code", null, InputType.TYPE_CLASS_TEXT))
+        assertTrue(AutofillForm.looksLikeCode(null, "Enter the 6-digit code", InputType.TYPE_CLASS_TEXT))
+        assertTrue(AutofillForm.looksLikeCode(null, null, InputType.TYPE_CLASS_NUMBER))
+        assertFalse(AutofillForm.looksLikeCode("phone", null, InputType.TYPE_CLASS_PHONE))
+        assertFalse(AutofillForm.looksLikeCode("search", null, InputType.TYPE_CLASS_TEXT))
+        // Looking like a code is not being one: only the follow-up after a password trusts it.
+        assertNull(classify(idEntry = "verification_code"))
     }
 }

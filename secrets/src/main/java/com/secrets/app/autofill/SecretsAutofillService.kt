@@ -1,6 +1,5 @@
 package com.secrets.app.autofill
 
-import android.app.PendingIntent
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
 import android.service.autofill.FillCallback
@@ -16,7 +15,6 @@ import com.operations.vaultkit.VaultState
 import com.secrets.app.R
 import com.secrets.app.SecretsApp
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The one component in this module the outside world can reach — and what it is allowed to say.
@@ -69,7 +67,10 @@ class SecretsAutofillService : AutofillService() {
         }
 
         val form = AutofillForm.parse(structure)
-        if (!form.fillable) {
+        // A box that only looks like a code box counts when a password was just filled on this site.
+        val awaitedCode = form.codeLikeId != null &&
+            TwoFactorFollowUp.pendingFor(form.packageName, form.webDomain) != null
+        if (!form.fillable && !awaitedCode) {
             callback.onSuccess(null)
             return
         }
@@ -104,7 +105,26 @@ class SecretsAutofillService : AutofillService() {
                 webDomain = form.webDomain
             )
 
-            if (matches.isEmpty()) {
+            // The screen after a password with a code: offer the code first. A declared code box is
+            // used as it is; one that only looks like one is trusted here and nowhere else, because
+            // "the site where a password was just filled now wants a code" is evidence enough.
+            val followUpItem = TwoFactorFollowUp.pendingFor(form.packageName, form.webDomain)
+                ?.let { document?.item(it) }
+                ?.takeIf { it.hasTotp && form.passwordId == null }
+            val codeBox = form.otpId ?: form.codeLikeId
+            val codeRow = if (followUpItem != null && codeBox != null) {
+                AutofillDatasets.code(this, form, followUpItem, codeBox)
+            } else {
+                null
+            }
+
+            if (codeRow != null) {
+                response.addDataset(codeRow)
+                // The same item's ordinary row would offer the same code, worked out earlier.
+                matches.filterNot { it.item.id == followUpItem?.id }.forEach { candidate ->
+                    AutofillDatasets.build(this, form, candidate.item)?.let(response::addDataset)
+                }
+            } else if (matches.isEmpty()) {
                 // A door rather than a drawer: see the class note.
                 response.setAuthentication(
                     form.ids,
@@ -225,19 +245,7 @@ class SecretsAutofillService : AutofillService() {
     }
 
     private fun authIntentSender(form: AutofillForm.Parsed, mode: String) =
-        PendingIntent.getActivity(
-            this,
-            REQUESTS.incrementAndGet(),
-            AutofillAuthActivity.intent(this, form, mode),
-            // Mutable because the platform adds its own extras to this intent on the way out; an
-            // immutable one is rejected outright.
-            PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE
-        ).intentSender
-
-    private companion object {
-        /** Request codes, so two forms in flight do not share a PendingIntent and its extras. */
-        val REQUESTS = AtomicInteger(0)
-    }
+        AutofillDatasets.sender(this, form, mode)
 }
 
 /** The values already typed into a form, for a save request. */

@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.operations.suite.ui.fields.SuiteTextField
 import com.operations.vaultkit.AutofillMatch
+import com.operations.vaultkit.Totp
 import com.operations.vaultkit.VaultItem
 import com.operations.vaultkit.VaultSearch
 import com.operations.vaultkit.VaultState
@@ -81,6 +82,14 @@ class AutofillAuthActivity : ComponentActivity() {
         // dropdown that never resolves. Set the refusal up front and overwrite it on success.
         setResult(RESULT_CANCELED)
 
+        // One row, already chosen: answer before anything is drawn, so with the vault open this
+        // screen is never seen — the theme is translucent for the same reason.
+        val itemId = intent.getStringExtra(EXTRA_ITEM_ID)
+        if (itemId != null && app.vault.state.value == VaultState.UNLOCKED) {
+            answerForItem(form, mode, itemId)
+            return
+        }
+
         setContent {
             SecretsTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -91,6 +100,9 @@ class AutofillAuthActivity : ComponentActivity() {
                     if (vaultState != VaultState.UNLOCKED) {
                         val vm: UnlockViewModel = viewModel(factory = UnlockViewModel.Factory(app.vault))
                         UnlockScreen(vm = vm, onOpened = { })
+                    } else if (itemId != null) {
+                        // Was shut when the row was tapped; now open, so give the answer it asked for.
+                        LaunchedEffect(Unit) { answerForItem(form, mode, itemId) }
                     } else {
                         val matches = remember(document, picking) {
                             if (picking) emptyList() else {
@@ -116,12 +128,16 @@ class AutofillAuthActivity : ComponentActivity() {
                             PickList(
                                 items = document?.live.orEmpty().filterNot { it.isManaged },
                                 onPick = { item ->
-                                    SecretsApp.get(this@AutofillAuthActivity).vault.mutateBlocking {
-                                        it.markUsed(item.id, System.currentTimeMillis())
+                                    // Picked by hand, here, so the moment is known already.
+                                    val dataset = AutofillDatasets.build(
+                                        this@AutofillAuthActivity, form, item, followUp = false
+                                    )
+                                    if (dataset != null) {
+                                        filledPassword(form, item)
+                                        answerWith(dataset)
+                                    } else {
+                                        finish()
                                     }
-                                    AutofillDatasets.build(this@AutofillAuthActivity, form, item)
-                                        ?.let(::answerWith)
-                                        ?: finish()
                                 }
                             )
                         }
@@ -154,6 +170,56 @@ class AutofillAuthActivity : ComponentActivity() {
         return response.build()
     }
 
+    /**
+     * Answer a single, already-chosen row: [MODE_ITEM] is a login (and the start of a code
+     * follow-up), [MODE_CODE] is the code that follow-up offered, worked out now.
+     */
+    private fun answerForItem(form: AutofillForm.Parsed, mode: String, itemId: String) {
+        val item = SecretsApp.get(this).vault.document.value?.item(itemId)
+        if (item == null) {
+            finish()
+            return
+        }
+        val dataset = when (mode) {
+            MODE_CODE -> codeDataset(form, item)
+            else -> AutofillDatasets.build(this, form, item, followUp = false)
+        }
+        if (dataset == null) {
+            finish()
+            return
+        }
+        if (mode == MODE_CODE) {
+            SecretsApp.get(this).vault.mutateBlocking { it.markUsed(item.id, System.currentTimeMillis()) }
+            TwoFactorFollowUp.finished(this, item.id)
+        } else {
+            filledPassword(form, item)
+        }
+        answerWith(dataset)
+    }
+
+    private fun filledPassword(form: AutofillForm.Parsed, item: VaultItem) {
+        SecretsApp.get(this).vault.mutateBlocking { it.markUsed(item.id, System.currentTimeMillis()) }
+        if (item.hasTotp && form.otpId == null) TwoFactorFollowUp.started(this, item, form)
+    }
+
+    private fun codeDataset(form: AutofillForm.Parsed, item: VaultItem): android.service.autofill.Dataset? {
+        val box = form.otpId ?: return null
+        val code = item.totp?.let { Totp.code(it, System.currentTimeMillis()) } ?: return null
+        return runCatching {
+            android.service.autofill.Dataset.Builder(
+                AutofillDatasets.presentation(this, item)
+            )
+                .setId(item.id)
+                .setField(
+                    box,
+                    android.service.autofill.Field.Builder()
+                        .setValue(android.view.autofill.AutofillValue.forText(code.digits))
+                        .build()
+                )
+                .build()
+        }.getOrNull()
+    }
+
     private fun answerWith(result: Parcelable) {
         setResult(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, result))
         finish()
@@ -174,6 +240,14 @@ class AutofillAuthActivity : ComponentActivity() {
         const val MODE_UNLOCK = "unlock"
         const val MODE_PICK = "pick"
 
+        /** One login, picked from the dropdown, whose code will be asked for next. */
+        const val MODE_ITEM = "item"
+
+        /** The code for the login just filled, on the screen that asks for it. */
+        const val MODE_CODE = "code"
+
+        private const val EXTRA_ITEM_ID = "item_id"
+
         private const val EXTRA_MODE = "mode"
         private const val EXTRA_PACKAGE = "package"
         private const val EXTRA_DOMAIN = "domain"
@@ -181,9 +255,10 @@ class AutofillAuthActivity : ComponentActivity() {
         private const val EXTRA_PASSWORD_ID = "password_id"
         private const val EXTRA_OTP_ID = "otp_id"
 
-        fun intent(context: Context, form: AutofillForm.Parsed, mode: String): Intent =
+        fun intent(context: Context, form: AutofillForm.Parsed, mode: String, itemId: String? = null): Intent =
             Intent(context, AutofillAuthActivity::class.java).apply {
                 putExtra(EXTRA_MODE, mode)
+                itemId?.let { putExtra(EXTRA_ITEM_ID, it) }
                 putExtra(EXTRA_PACKAGE, form.packageName)
                 putExtra(EXTRA_DOMAIN, form.webDomain)
                 putExtra(EXTRA_USERNAME_ID, form.usernameId)
