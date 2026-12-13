@@ -7,6 +7,7 @@ import com.lifeops.app.data.model.WeatherLocation
 import com.lifeops.app.data.model.WeatherReport
 import com.lifeops.app.util.DateUtil
 import com.lifeops.app.util.NwsParser
+import com.lifeops.app.util.OpenMeteoUv
 import com.lifeops.app.util.WeatherMath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -26,7 +27,8 @@ import java.util.Locale
  */
 class NwsClient(
     private val userAgent: String = DEFAULT_USER_AGENT,
-    private val baseUrl: String = "https://api.weather.gov"
+    private val baseUrl: String = "https://api.weather.gov",
+    private val uvBaseUrl: String = "https://api.open-meteo.com"
 ) {
 
     class WeatherException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -47,8 +49,14 @@ class NwsClient(
             throw WeatherException("NWS did not return forecast URLs for $lat,$lon")
         }
 
+        // UV is layered in from Open-Meteo (NWS has none). Best effort by design: a refresh that
+        // got a forecast and no UV is a good refresh, so a failure here is swallowed.
+        val uv = runCatching { OpenMeteoUv.parse(getPlain(OpenMeteoUv.url(location.latitude, location.longitude, uvBaseUrl))) }
+            .getOrNull()
         val hourly = NwsParser.parseForecastPeriods(get(grid.forecastHourlyUrl))
+            .let { if (uv != null) OpenMeteoUv.mergeHourly(it, uv) else it }
         val daily = NwsParser.parseForecastPeriods(get(grid.forecastUrl))
+            .let { if (uv != null) OpenMeteoUv.mergeDaily(it, uv) else it }
         val alerts = NwsParser.parseAlerts(get("$baseUrl/alerts/active?point=$lat,$lon"))
 
         val current = currentFrom(hourly)
@@ -96,10 +104,28 @@ class NwsClient(
             humidityPct = p.humidityPct,
             wind = p.wind,
             precipitationProbabilityPct = p.precipitationProbabilityPct,
-            uvIndex = null,
+            uvIndex = p.uvIndex,
             shortForecast = p.shortForecast,
             observedAt = p.startTime.ifBlank { DateUtil.now() }
         )
+    }
+
+    /** A plain JSON GET for the UV source — no NWS media type, same timeouts and User-Agent. */
+    private fun getPlain(urlString: String): String {
+        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", userAgent)
+            connectTimeout = 15_000
+            readTimeout = 15_000
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw WeatherException("UV request failed ($code)")
+            return conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
     }
 
     private fun get(urlString: String): String {

@@ -46,6 +46,13 @@ dependencies {
     // The weather: the cached NWS forecast and WeatherMath's feels-like. Read, never written —
     // Prep asks for a refresh when the reading has aged out, exactly as the home tile does.
     implementation(project(":lifeops"))
+    // Health: an open illness, medicines with set times, allergies and asthma — what changes what
+    // somebody carries. Read, never written.
+    implementation(project(":health"))
+    // The pollen key: a device-bound working copy (:securestore) mirrored into the vault (:vaultkit),
+    // Finance's bargain for its bank tokens.
+    implementation(project(":vaultkit"))
+    implementation(project(":securestore"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -59,9 +66,14 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.kotlinx.coroutines.android)
+    // The evening and morning notifications.
+    implementation(libs.androidx.work.runtime.ktx)
+    // Parsing Google's pollen response and the checklist file; pure JVM, already in the catalogue.
+    implementation(libs.gson)
     debugImplementation(libs.androidx.ui.tooling)
 
     // The clothing rules are the whole of this app's judgement, and none of them touch Android:
     // see logic/. They are tested on the JVM.
     testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.gson)
 }

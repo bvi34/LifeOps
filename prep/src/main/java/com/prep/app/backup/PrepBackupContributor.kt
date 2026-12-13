@@ -5,13 +5,16 @@ import com.operations.backupkit.AppId
 import com.operations.backupkit.BackupContributor
 import com.operations.backupkit.BackupSink
 import com.operations.backupkit.BackupSource
+import com.prep.app.data.BagStore
 import com.prep.app.data.PrepPrefs
 import java.io.File
 
 /**
- * Prep's slice of the archive: one preferences file, saying who runs cold and who runs warm.
+ * Prep's slice of the archive: its preferences (who runs cold or warm, the notification hours) and
+ * the household's checklist file (recurring bag items and the week's ticks).
  *
- * That is everything Prep owns. The people it dresses are People's and travel in People's slice; the
+ * That is everything Prep owns. The pollen key is not here: its device copy is excluded on purpose
+ * and the vault carries it. The pollen cache lives in `cache/` and is not carried either. The people it dresses are People's and travel in People's slice; the
  * forecast is LifeOps' cache and is stale by the time any restore happens anyway. A restore that
  * brings People back without this file loses nothing but the tweaks, and every card falls back to
  * dressing by age alone.
@@ -26,24 +29,30 @@ class PrepBackupContributor(private val context: Context) : BackupContributor {
     override val dataVersion = 1
 
     override fun backup(sink: BackupSink) {
-        val file = prefsFile()
-        if (file.exists()) {
-            sink.entry(ENTRY).use { out -> file.inputStream().use { it.copyTo(out) } }
+        files().forEach { (entry, file) ->
+            if (file.exists()) sink.entry(entry).use { out -> file.inputStream().use { it.copyTo(out) } }
         }
     }
 
     override fun restore(source: BackupSource) {
-        source.open(ENTRY)?.use { input ->
-            val file = prefsFile()
-            file.parentFile?.mkdirs()
-            file.outputStream().use { input.copyTo(it) }
+        files().forEach { (entry, file) ->
+            source.open(entry)?.use { input ->
+                file.parentFile?.mkdirs()
+                file.outputStream().use { input.copyTo(it) }
+            }
         }
     }
+
+    private fun files(): List<Pair<String, File>> = listOf(
+        ENTRY to prefsFile(),
+        BAG_ENTRY to File(File(context.filesDir, BagStore.DIR_NAME), BagStore.FILE_NAME)
+    )
 
     private fun prefsFile() =
         File(File(context.applicationInfo.dataDir, "shared_prefs"), "${PrepPrefs.FILE_NAME}.xml")
 
     private companion object {
         const val ENTRY = "shared_prefs/${PrepPrefs.FILE_NAME}.xml"
+        const val BAG_ENTRY = "${BagStore.DIR_NAME}/${BagStore.FILE_NAME}"
     }
 }

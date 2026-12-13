@@ -2,26 +2,27 @@ package com.prep.app
 
 import android.app.Application
 import android.content.Context
-import com.lifeops.app.LifeOpsApp
-import com.people.app.PeopleApp
+import com.prep.app.data.BagStore
+import com.prep.app.data.PollenKey
+import com.prep.app.data.PollenRepository
 import com.prep.app.data.PrepPrefs
+import com.prep.app.data.PrepSources
+import com.prep.app.notify.PrepReminders
 
 /**
  * Prep's runtime container, mirroring the other hosted apps: the Operations Sandbox [Application]
- * calls [install] once, and the activity resolves it with [get].
+ * calls [install] once, and the activity and workers resolve it with [get].
  *
- * It holds one store of its own and two borrowed ones. People and LifeOps are reached through their
- * own containers rather than by opening their databases, so Prep sees exactly the rows those apps
- * see — and a People restore, which swaps People's database file, is picked up the next time the
- * roster flow emits rather than leaving Prep holding a closed handle.
+ * It holds two small stores of its own (settings, the household's checklist items) and the pollen
+ * cache; everything else is borrowed, live, from the apps that own it — see [PrepSources].
  */
 class PrepApp private constructor(private val app: Application) {
 
     val prefs by lazy { PrepPrefs(app) }
-
-    val people get() = PeopleApp.get(app).repository
-
-    val weather get() = LifeOpsApp.get(app).weatherRepository
+    val bag by lazy { BagStore(app) }
+    val pollenKey by lazy { PollenKey(app) }
+    val pollen by lazy { PollenRepository(app, pollenKey) }
+    val sources by lazy { PrepSources(app, prefs, bag, pollen) }
 
     companion object {
         @Volatile
@@ -29,7 +30,12 @@ class PrepApp private constructor(private val app: Application) {
 
         fun install(app: Application): PrepApp =
             instance ?: synchronized(this) {
-                instance ?: PrepApp(app).also { instance = it }
+                instance ?: PrepApp(app).also {
+                    instance = it
+                    // WorkManager's own store survives a restart but not a reinstall or a cleared
+                    // app, so the evening and morning notifications are re-registered every start.
+                    PrepReminders.sync(app, it.prefs.reminders.value)
+                }
             }
 
         fun get(context: Context): PrepApp =

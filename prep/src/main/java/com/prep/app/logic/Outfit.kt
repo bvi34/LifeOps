@@ -55,9 +55,13 @@ enum class Extra(val label: String) {
     CAR_SEAT("No puffy coat in the car seat"),
     SUN_HAT("Sun hat"),
     SUNSCREEN("Sunscreen"),
+    SUNGLASSES("Sunglasses"),
     SHADE("Keep in the shade"),
     WATER("Water bottle")
 }
+
+/** An active cold-weather alert, as the outfit sees it: a name for the reason, and how far to err. */
+data class AlertShift(val event: String, val degreesF: Int)
 
 data class Outfit(
     val top: Layer,
@@ -79,9 +83,13 @@ data class Outfit(
  */
 object OutfitAdvisor {
 
-    fun dress(day: DayConditions, who: Wearer): Outfit {
+    /**
+     * [alert] is an active cold-weather warning (wind chill, winter storm…): the forecast's own
+     * numbers already say it is cold, and the warning is a reason to err a step further.
+     */
+    fun dress(day: DayConditions, who: Wearer, alert: AlertShift? = null): Outfit {
         val band = who.band
-        val dressFor = day.lowFeelsF - who.offsetF
+        val dressFor = day.lowFeelsF - who.offsetF - (alert?.degreesF ?: 0)
         val dressHigh = day.highFeelsF - who.offsetF
         val top = Layer.forDressF(dressFor)
         val snowy = day.precip == Precip.SNOW || day.precip == Precip.MIX
@@ -108,6 +116,7 @@ object OutfitAdvisor {
             else -> Unit
         }
         if (who.tolerance != Tolerance.NORMAL) reasons += who.tolerance.label
+        if (alert != null) reasons += "Dressed ${alert.degreesF}° warmer for the ${alert.event.lowercase()}"
 
         // Cold.
         if (dressFor <= 10) extras += Extra.THERMALS
@@ -155,9 +164,26 @@ object OutfitAdvisor {
         }
         if (band == AgeBand.INFANT && dressFor <= 45) extras += Extra.BLANKET
 
-        // Sun and heat.
-        if (day.sunny && day.highAirF >= 75) {
-            val under6mo = band == AgeBand.INFANT && (who.months ?: 0) < 6
+        // Sun and heat. The UV index decides when the forecast carries one; the old "sunny and
+        // warm" guess stands in only when it does not.
+        val under6mo = band == AgeBand.INFANT && (who.months ?: 0) < 6
+        val uv = day.maxUv
+        if (uv != null) {
+            val threshold = if (who.sunSensitive) 2 else 3
+            if (uv >= threshold) {
+                if (under6mo) {
+                    // Sunscreen is not advised under six months; shade and covering are.
+                    extras += Extra.SHADE
+                    extras += Extra.SUN_HAT
+                } else {
+                    extras += Extra.SUNSCREEN
+                    if (band.isYoungChild || uv >= 6 || who.sunSensitive) extras += Extra.SUN_HAT
+                    if (uv >= 6 && band != AgeBand.INFANT) extras += Extra.SUNGLASSES
+                }
+                reasons += "UV $uv" + (day.maxUvAt?.let { " at ${clock(it)}" } ?: "") +
+                    if (who.sunSensitive) " — burns easily" else ""
+            }
+        } else if (day.sunny && day.highAirF >= 75) {
             if (under6mo) {
                 // Sunscreen is not advised under six months; shade and covering are.
                 extras += Extra.SHADE

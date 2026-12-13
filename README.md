@@ -43,7 +43,11 @@ the receipts.
 > hat and gloves, boots, umbrella or sunscreen the day calls for. It dresses by **age** — the people
 > ticked as household members in People, by their birth dates, so a baby is a layer warmer than a
 > parent on the same morning — against LifeOps' cached forecast for wherever the home tile says you
-> are. It owns one preference: who runs cold and who runs warm.
+> are. Around that it carries the rest of the morning: NWS alerts, UV (now layered into LifeOps'
+> weather from Open-Meteo) and pollen (Google's Pollen API, key kept in Secrets), each person's
+> calendar and its gear, what Health says they need (medicine times, inhaler, auto-injector, an open
+> illness), a tickable checklist with the household's own bag items, and optional night-before and
+> forecast-changed notifications.
 
 > **Advisor** (the private, on-device assistant) is a peer module — see **[docs/ADVISOR.md](docs/ADVISOR.md)**.
 > It's the suite's **RAG** layer: it answers questions grounded in your own data across LifeOps,

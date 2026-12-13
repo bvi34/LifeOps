@@ -36,6 +36,7 @@ import com.repository.app.data.store.DocumentFiles
 import com.secrets.app.data.SecretsPrefs
 import com.secrets.app.data.VaultFileStore
 import com.utilities.app.data.FontFiles
+import com.prep.app.data.BagStore
 import com.prep.app.data.PrepPrefs
 import com.utilities.app.data.LexiconStore
 import com.utilities.app.data.LookStore
@@ -214,6 +215,9 @@ class BackupCoverageTest {
         // the keyboard and the messaging app, and neither owns any data worth carrying beyond this
         // file and the word list below — the texts are Android's, in the platform's own provider.
         LookStore.get(context).updateKeyboard { it.copy(numberRow = true) }
+        // Prep's checklist file: the household's recurring bag items, written the way the app
+        // writes them.
+        BagStore(context).add("person-1", "Gym bag", setOf(java.time.DayOfWeek.TUESDAY), onlyOn = null)
         // …and the picture-message settings, which are a second file under the same prefix. The
         // prefix is the whole mechanism by which the contributor decides what travels, so a second
         // file exercising it is worth having.
@@ -368,6 +372,7 @@ class BackupCoverageTest {
             "shared_prefs/secure_finance_access" to
                 "Finance's credentials: kept out of the archive on purpose, carried by the vault instead",
             "shared_prefs/oreilly_access" to "Citation's O'Reilly sign-in — same bargain",
+            "shared_prefs/secure_prep_access" to "Prep's Google Pollen key — same bargain",
             "shared_prefs/opds_catalog_access" to "Citation's catalogue sign-ins — same bargain",
             "shared_prefs/secure_secrets_device" to
                 "the vault key wrapped by this phone's Keystore: an archive holding both it and the " +

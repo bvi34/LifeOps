@@ -15,7 +15,9 @@ data class HourReading(
     val feelsLikeF: Int,
     val windMph: Int,
     val precipPct: Int?,
-    val forecast: String
+    val forecast: String,
+    /** UV index for the hour, when the forecast carried one (see LifeOps' `OpenMeteoUv`). */
+    val uvIndex: Int? = null
 )
 
 enum class Precip { NONE, RAIN, SNOW, MIX }
@@ -42,7 +44,12 @@ data class DayConditions(
     val precip: Precip,
     val maxWindMph: Int,
     val sunny: Boolean,
-    val hoursCovered: Int
+    val hoursCovered: Int,
+    /** The day's highest UV in the window, or null when no hour carried one. */
+    val maxUv: Int? = null,
+    val maxUvAt: LocalTime? = null,
+    /** The hours this was summarised over — wider than 7–7 for somebody out early or late. */
+    val window: IntRange = DEFAULT_WINDOW
 ) {
     val swingF: Int get() = highFeelsF - lowFeelsF
 
@@ -58,6 +65,7 @@ data class DayConditions(
             add("$maxPrecipPct% $what" + (wetFrom?.let { " from ${OutfitAdvisor.clock(it)}" } ?: ""))
         }
         if (maxWindMph >= 20) add("wind to $maxWindMph mph")
+        if (maxUv != null && maxUv >= 3) add("UV $maxUv" + (maxUvAt?.let { " at ${OutfitAdvisor.clock(it)}" } ?: ""))
     }.joinToString(" · ")
 
     companion object {
@@ -99,6 +107,8 @@ data class DayConditions(
                 "sunny" in f || "clear" in f
             }
 
+            val uvPeak = inWindow.filter { it.uvIndex != null }.maxByOrNull { it.uvIndex!! }
+
             return DayConditions(
                 date = date,
                 lowFeelsF = low.feelsLikeF,
@@ -112,7 +122,10 @@ data class DayConditions(
                 precip = precip,
                 maxWindMph = inWindow.maxOf { it.windMph },
                 sunny = sunny,
-                hoursCovered = inWindow.size
+                hoursCovered = inWindow.size,
+                maxUv = uvPeak?.uvIndex,
+                maxUvAt = uvPeak?.start?.toLocalTime(),
+                window = window
             )
         }
 

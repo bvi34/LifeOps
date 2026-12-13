@@ -71,7 +71,13 @@ data class ForecastPeriod(
     val precipitationProbabilityPct: Int?,
     val humidityPct: Int? = null,
     val shortForecast: String,
-    val detailedForecast: String? = null
+    val detailedForecast: String? = null,
+    /**
+     * UV index: the hour's for hourly rows, the day's maximum for daytime day/night rows, null for
+     * nights and whenever the UV source could not be reached. Not from NWS — see `OpenMeteoUv`.
+     * Defaulted so snapshots cached before it existed still deserialize.
+     */
+    val uvIndex: Int? = null
 )
 
 /** An active NWS watch/warning/advisory for the location. */

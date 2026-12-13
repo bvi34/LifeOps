@@ -57,7 +57,9 @@ enum class Tolerance(val key: String, val label: String, val offsetF: Int) {
 
 data class Wearer(
     val months: Int?,
-    val tolerance: Tolerance = Tolerance.NORMAL
+    val tolerance: Tolerance = Tolerance.NORMAL,
+    /** LifeOps' "sun sensitivity: high" — burns easily, so sunscreen starts at a lower UV. */
+    val sunSensitive: Boolean = false
 ) {
     val band: AgeBand get() = AgeBand.forMonths(months)
 
