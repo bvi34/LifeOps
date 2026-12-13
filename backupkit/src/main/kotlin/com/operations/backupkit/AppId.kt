@@ -36,7 +36,13 @@ enum class AppId(val key: String, val defaultDisplayName: String) {
      * in the platform's own provider, and Utilities only draws a window onto them. See
      * `UtilitiesBackupContributor`, which argues that at length.
      */
-    UTILITIES("utilities", "Utilities");
+    UTILITIES("utilities", "Utilities"),
+
+    /**
+     * The morning check: what each household member should wear. Its slice is one preferences file
+     * (who runs cold, who runs warm) — the people are People's and the forecast is LifeOps'.
+     */
+    PREP("prep", "Prep");
 
     companion object {
         fun fromKey(key: String): AppId? = entries.firstOrNull { it.key == key }

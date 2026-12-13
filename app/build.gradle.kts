@@ -156,6 +156,9 @@ dependencies {
     // receivers) arrive in the merged manifest through this dependency, which is what makes the
     // suite's single APK offerable as a keyboard and as a messaging app at all.
     implementation(project(":utilities"))
+    // Prep, the morning clothing check. Named for the usual three reasons: the home tile opens its
+    // activity, the start-up installs it, and its backup contributor is registered.
+    implementation(project(":prep"))
     implementation(project(":backupkit"))
     // The new-phone transfer: draw its QR code (zxing-core) and scan it on the new phone
     // (zxing-android-embedded, which also brings the CAMERA permission). People and Secrets

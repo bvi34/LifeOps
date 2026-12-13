@@ -427,6 +427,36 @@ object SuiteGlyphs {
         }
 
     /**
+     * Prep — a coat hanger.
+     *
+     * The app answers one question — what to put on — and a hanger is the object every household
+     * reaches for while asking it. Its silhouette is a wide triangle under a hook, which nothing
+     * else in the set has: the nearest shape is People's roofline, and a roof has walls under it
+     * and no hook over it. The hook takes the highlight, because it is the part that reads as
+     * "hanger" rather than "triangle" at tile size; the bar is the structure.
+     */
+    private fun hanger(ink: Ink): ImageVector =
+        glyph("SuiteHanger") {
+            // The hook: most of a circle, ending in the neck that drops to the shoulders.
+            line(width = 1.8f, ink = ink.highlight) {
+                moveTo(10.2f, 5.6f)
+                arcTo(1.8f, 1.8f, 0f, true, true, 12f, 7.4f)
+                lineTo(12f, 9.4f)
+            }
+            // Shoulders and bar, one outline so the corners stay joined at small sizes.
+            line(width = 1.7f, ink = ink.line) {
+                moveTo(12f, 9.4f)
+                lineTo(3f, 16.6f)
+                lineTo(21f, 16.6f)
+                close()
+            }
+            // A folded garment over the bar — texture at tile size, gone at settings size.
+            line(width = 1.4f, alpha = 0.5f, ink = ink.line) {
+                moveTo(7f, 19.6f); lineTo(17f, 19.6f)
+            }
+        }
+
+    /**
      * How to draw each mark, by the [com.operations.suitekit.SuiteAppInfo.iconKey] that names it.
      * The drawing is a *function* of its ink rather than a finished vector, so the tintable form
      * and the two-colour one can never be different drawings.
@@ -443,7 +473,8 @@ object SuiteGlyphs {
         "folder-shelf" to ::folderShelf,
         "coin-stack" to ::coinStack,
         "padlock" to ::padlock,
-        "toggles" to ::toggles
+        "toggles" to ::toggles,
+        "hanger" to ::hanger
     )
 
     /** Every mark in its tintable form, by icon key — what an app with no icon colours is drawn with. */

@@ -36,6 +36,7 @@ import com.repository.app.data.store.DocumentFiles
 import com.secrets.app.data.SecretsPrefs
 import com.secrets.app.data.VaultFileStore
 import com.utilities.app.data.FontFiles
+import com.prep.app.data.PrepPrefs
 import com.utilities.app.data.LexiconStore
 import com.utilities.app.data.LookStore
 import com.utilities.app.messages.MessagePrefs
@@ -204,7 +205,8 @@ class BackupCoverageTest {
             MaintenancePrefs.FILE_NAME,
             PeoplePrefs.FILE_NAME,
             PartnerPrefs.FILE_NAME,
-            ProjectPrefs.FILE_NAME
+            ProjectPrefs.FILE_NAME,
+            PrepPrefs.FILE_NAME
         ).forEach { name ->
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().putString("seeded", name).commit()
         }

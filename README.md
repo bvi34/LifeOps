@@ -26,7 +26,7 @@ the receipts.
 > offers the apps you opened most recently. One launcher that opens LifeOps (`:lifeops`, the standard app), Citation
 > (`:citation`), Logistics (`:logistics`), Advisor (`:advisor`), Health (`:health`), People
 > (`:people`), Project (`:project`), Maintenance (`:maintenance`), Finance (`:finance`), Repository
-> (`:repository`), Secrets (`:secrets`) or Utilities (`:utilities`); one place to back the whole suite up into a single `.zip` and restore from it —
+> (`:repository`), Secrets (`:secrets`), Utilities (`:utilities`) or Prep (`:prep`); one place to back the whole suite up into a single `.zip` and restore from it —
 > or to have that same archive **uploaded to your own Azure storage container on a schedule**, on
 > Wi-Fi, keeping the newest few, so the backup that saves you is the one nobody had to remember to
 > take; and one
@@ -37,6 +37,13 @@ the receipts.
 > see **[docs/OPERATIONS_SANDBOX.md](docs/OPERATIONS_SANDBOX.md)**. The backup format/engine is the
 > pure-JVM, unit-tested `:backupkit`; the appearance contract is the pure-JVM, unit-tested
 > `:suitekit`, with its Compose theme in `:suiteui`.
+
+> **Prep** (the morning check) is a peer module — see **[docs/PREP.md](docs/PREP.md)**. One card per
+> household member saying what to wear today: T-shirt, sweater, jacket or coat, the bottoms, and the
+> hat and gloves, boots, umbrella or sunscreen the day calls for. It dresses by **age** — the people
+> ticked as household members in People, by their birth dates, so a baby is a layer warmer than a
+> parent on the same morning — against LifeOps' cached forecast for wherever the home tile says you
+> are. It owns one preference: who runs cold and who runs warm.
 
 > **Advisor** (the private, on-device assistant) is a peer module — see **[docs/ADVISOR.md](docs/ADVISOR.md)**.
 > It's the suite's **RAG** layer: it answers questions grounded in your own data across LifeOps,

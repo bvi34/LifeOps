@@ -107,6 +107,13 @@ object SuiteApps {
             defaultAccent = 0xFF1D4ED8L
         ),
         SuiteAppInfo(
+            appId = AppId.PREP,
+            label = "Prep",
+            tagline = "What everyone should wear today",
+            iconKey = "hanger",
+            defaultAccent = 0xFFEA580CL
+        ),
+        SuiteAppInfo(
             appId = AppId.REPOSITORY,
             label = "Repository",
             tagline = "Every document, filed once and findable",
