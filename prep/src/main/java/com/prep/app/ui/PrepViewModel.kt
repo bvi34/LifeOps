@@ -13,6 +13,8 @@ import com.prep.app.PrepApp
 import com.prep.app.data.PollenRepository
 import com.prep.app.data.PrepPrefs
 import com.prep.app.logic.DayPlan
+import com.prep.app.logic.NightBefore
+import com.prep.app.logic.NightItem
 import com.prep.app.logic.PrepPlanner
 import com.prep.app.logic.Tolerance
 import com.prep.app.notify.PrepReminders
@@ -48,7 +50,9 @@ data class PrepUiState(
     val householdSize: Int = 0,
     val missingBirthDates: Boolean = false,
     val refreshing: Boolean = false,
-    val note: String? = null
+    val note: String? = null,
+    /** Tomorrow only: tonight's checklist. */
+    val night: List<NightItem> = emptyList()
 ) {
     /** After 7 PM, tomorrow's list is "lay it out tonight" rather than "get dressed". */
     val nightBefore: Boolean get() = day == PrepDay.TOMORROW
@@ -94,16 +98,31 @@ class PrepViewModel(private val app: Application) : ViewModel() {
         .mapLatest { d ->
             val date = dateFor(d)
             val result = prep.sources.load(date, forcePollen = forcePollen.also { forcePollen = false })
-            Triple(d, date, result)
+            val plan = PrepPlanner.plan(result.input)
+            val night = if (d == PrepDay.TOMORROW) {
+                val thaw = runCatching { prep.sources.loadMeals(date, days = 1).thaw[date].orEmpty() }.getOrDefault(emptyList())
+                NightBefore.build(plan, thaw, prep.bag.state.value.entriesFor(NightBefore.OWNER, date))
+            } else emptyList()
+            Loaded(d, date, result, plan, night)
         }
 
+    private data class Loaded(
+        val day: PrepDay,
+        val date: LocalDate,
+        val result: com.prep.app.data.PrepSources.Loaded,
+        val plan: DayPlan,
+        val night: List<NightItem>
+    )
+
     val state: StateFlow<PrepUiState> =
-        combine(loaded, refreshing, note) { (d, date, result), busy, message ->
+        combine(loaded, refreshing, note) { l, busy, message ->
+            val result = l.result
             PrepUiState(
                 loading = false,
-                day = d,
-                date = date,
-                plan = PrepPlanner.plan(result.input),
+                day = l.day,
+                date = l.date,
+                plan = l.plan,
+                night = l.night,
                 placeName = result.placeName,
                 hasForecast = result.hasForecast,
                 pollenStatus = result.pollenStatus,

@@ -70,7 +70,25 @@ meal; a row with people on it is an **individual** meal for them.
   name and unit, marked Need or Have against the Logistics pantry; one button puts the missing
   ones on Logistics' grocery list (its own de-duplicating "add missing" for each recipe).
 
-The evening notification adds the lunches to pack and anything to thaw.
+## Tonight
+
+On the Tomorrow view the first card is **Tonight**, a tickable checklist of what can be done before
+bed so the morning is only getting dressed and out:
+
+- **Lay out each person's clothes**, with the outfit and its extras as the note.
+- **Pack each person's bag**: their gear for the day's plans, health items (inhaler, auto-injector,
+  allergy medicine), anything else to bring, and the household's own bag items.
+- **Pack each person's lunch**, named when an individual lunch is planned, else "Nothing planned
+  yet".
+- **Set out medicine** that is due while they are out.
+- **Rain gear by the door** when it is wet as somebody leaves.
+- **Move X to the fridge to thaw**, for frozen pantry ingredients of tomorrow's meals.
+- The household's **own nightly jobs** ("sign the reading log"), just for tonight or on chosen
+  weekdays. The weekday is the day being prepared for, so "Mon" means Sunday night.
+
+Ticks are kept against tomorrow's date, and the Meals tab's "Prep tonight" card ticks the same
+lunch and thaw lines. The evening notification ("Tonight: 6 things for tomorrow") lists this
+checklist.
 
 ## Where the answer comes from
 

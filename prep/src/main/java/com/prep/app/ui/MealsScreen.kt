@@ -26,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -49,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.prep.app.data.PrepSources
 import com.prep.app.logic.Audience
@@ -56,6 +58,7 @@ import com.prep.app.logic.MealDay
 import com.prep.app.logic.MealPlanner
 import com.prep.app.logic.MealSlot
 import com.prep.app.logic.MealView
+import com.prep.app.logic.NightBefore
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -66,7 +69,8 @@ class MealActions(
     val unplan: (menuItemId: String) -> Unit,
     val setAudience: (menuItemId: String, audience: Audience) -> Unit,
     val addMissing: () -> Unit,
-    val dismissNote: () -> Unit
+    val dismissNote: () -> Unit,
+    val tickTonight: (key: String, ticked: Boolean) -> Unit
 )
 
 /** A meal being added: the day, and what the dialog starts on. */
@@ -80,7 +84,7 @@ private data class Draft(val day: MealDay, val slot: MealSlot, val audience: Aud
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MealsScreen(state: MealsUiState, actions: MealActions, bottomBar: @Composable () -> Unit) {
+fun MealsScreen(state: MealsUiState, tonightTicks: Set<String>, actions: MealActions, bottomBar: @Composable () -> Unit) {
     var draft by remember { mutableStateOf<Draft?>(null) }
     var editing by remember { mutableStateOf<MealView?>(null) }
     val week = state.week
@@ -115,7 +119,11 @@ fun MealsScreen(state: MealsUiState, actions: MealActions, bottomBar: @Composabl
                 }
             }
             if (state.isThisWeek) week.days.getOrNull(1)?.let { tomorrow ->
-                item { TonightCard(tomorrow, week.thaw[tomorrow.date].orEmpty()) { draft = Draft(tomorrow, MealSlot.LUNCH, it) } }
+                item {
+                    TonightCard(tomorrow, week.thaw[tomorrow.date].orEmpty(), tonightTicks, actions.tickTonight) {
+                        draft = Draft(tomorrow, MealSlot.LUNCH, it)
+                    }
+                }
             }
             items(week.days, key = { it.date.toString() }) { day ->
                 DayMealsCard(
@@ -156,22 +164,42 @@ fun MealsScreen(state: MealsUiState, actions: MealActions, bottomBar: @Composabl
 private val DAY = DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.US)
 
 @Composable
-private fun TonightCard(tomorrow: MealDay, thaw: List<String>, onPlanLunch: (Audience) -> Unit) {
+private fun TonightCard(
+    tomorrow: MealDay,
+    thaw: List<String>,
+    ticks: Set<String>,
+    onTick: (key: String, ticked: Boolean) -> Unit,
+    onPlanLunch: (Audience) -> Unit
+) {
+    // The same keys as the Day tab's Tonight list (NightBefore), so a tick in either shows in both.
+    fun done(key: String) = "${NightBefore.OWNER}/$key" in ticks
     if (tomorrow.lunches.isEmpty() && thaw.isEmpty()) return
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Prep tonight", style = MaterialTheme.typography.titleMedium)
             Muted("For " + tomorrow.date.format(DAY))
             tomorrow.lunches.forEach { need ->
+                val key = "lunch:${need.eater.id}"
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = done(key), onCheckedChange = { onTick(key, it) })
                     Text(
                         "Pack ${need.eater.name}'s lunch" + (need.planned?.let { ": ${it.name}" } ?: ""),
-                        Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                        textDecoration = if (done(key)) TextDecoration.LineThrough else null
                     )
                     if (need.planned == null) TextButton(onClick = { onPlanLunch(Audience.Individual(setOf(need.eater.id))) }) { Text("Plan") }
                 }
             }
-            if (thaw.isNotEmpty()) Text("Move to the fridge to thaw: " + thaw.joinToString(", "), style = MaterialTheme.typography.bodyLarge)
+            thaw.forEach { item ->
+                val key = "thaw:${item.lowercase()}"
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = done(key), onCheckedChange = { onTick(key, it) })
+                    Text(
+                        "Move $item to the fridge to thaw", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                        textDecoration = if (done(key)) TextDecoration.LineThrough else null
+                    )
+                }
+            }
         }
     }
 }

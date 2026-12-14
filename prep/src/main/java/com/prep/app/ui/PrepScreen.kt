@@ -137,13 +137,7 @@ fun PrepScreen(state: PrepUiState, ticks: Set<String>, actions: PrepActions, bot
             items(plan.alerts) { AlertCard(it) }
             item { DayCard(state, actions) }
             if (state.nightBefore && plan.people.isNotEmpty()) {
-                item {
-                    Text(
-                        "Lay it out tonight — tick things off as they go by the door.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                item { TonightCard(state.night, ticks, actions) }
             }
 
             if (plan.people.isEmpty()) {
@@ -193,6 +187,43 @@ private fun AlertCard(alert: AlertInfo) {
                 alert.headline?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         }
+    }
+}
+
+/**
+ * Tonight's checklist on the Tomorrow view: lay out clothes, pack bags and lunches, thaw, rain
+ * gear by the door, and the household's own nightly jobs. Ticks are kept against tomorrow's date.
+ */
+@Composable
+private fun TonightCard(items: List<com.prep.app.logic.NightItem>, ticks: Set<String>, actions: PrepActions) {
+    var adding by remember { mutableStateOf(false) }
+    val owner = com.prep.app.logic.NightBefore.OWNER
+    val done = items.count { "$owner/${it.key}" in ticks }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Tonight", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (items.isNotEmpty()) Muted(if (done == items.size) "All done" else "$done of ${items.size} done")
+            }
+            Muted("Get tomorrow ready before bed — the morning is just getting dressed and out.")
+            items.forEach { item ->
+                CheckRow(
+                    item = CheckItem(item.key, item.label, CheckKind.BAG, item.note, item.userItemId),
+                    ticked = "$owner/${item.key}" in ticks,
+                    onTick = { actions.toggle(owner, item.key, it) },
+                    onRemove = item.userItemId?.let { id -> { actions.removeItem(id) } }
+                )
+            }
+            TextButton(onClick = { adding = true }, contentPadding = PaddingValues(0.dp)) { Text("+ Add a nightly job") }
+        }
+    }
+    if (adding) {
+        AddItemDialog(
+            personName = "Tonight",
+            title = "Add to tonight's list",
+            onDismiss = { adding = false },
+            onAdd = { label, days, once -> actions.addItem(owner, label, days, once); adding = false }
+        )
     }
 }
 

@@ -88,15 +88,18 @@ class MainActivity : ComponentActivity() {
                 when (tab) {
                     Tab.MEALS -> {
                         val mealState by meals.state.collectAsStateWithLifecycle()
+                        val tonightTicks by meals.tonightTicks.collectAsStateWithLifecycle()
                         MealsScreen(
                             state = mealState,
+                            tonightTicks = tonightTicks,
                             actions = MealActions(
                                 shift = meals::shift,
                                 plan = meals::plan,
                                 unplan = meals::unplan,
                                 setAudience = meals::setAudience,
                                 addMissing = meals::addMissingToGrocery,
-                                dismissNote = meals::dismissNote
+                                dismissNote = meals::dismissNote,
+                                tickTonight = meals::tickTonight
                             ),
                             bottomBar = bottomBar
                         )

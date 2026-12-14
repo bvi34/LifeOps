@@ -42,6 +42,7 @@ import java.util.Locale
 @Composable
 internal fun AddItemDialog(
     personName: String,
+    title: String = "Add to $personName's list",
     onDismiss: () -> Unit,
     onAdd: (label: String, days: Set<DayOfWeek>, justThisDay: Boolean) -> Unit
 ) {
@@ -51,7 +52,7 @@ internal fun AddItemDialog(
     val valid = label.isNotBlank() && (once || days.isNotEmpty())
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add to $personName's list") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(

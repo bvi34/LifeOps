@@ -15,6 +15,7 @@ import androidx.work.workDataOf
 import com.prep.app.MainActivity
 import com.prep.app.PrepApp
 import com.prep.app.data.PrepPrefs
+import com.prep.app.logic.NightBefore
 import com.prep.app.logic.PrepPlanner
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -120,19 +121,15 @@ class PrepReminderWorker(
         val plan = PrepPlanner.plan(loaded.input)
         if (plan.people.isEmpty() || plan.people.all { it.outfit == null }) return
         prep.prefs.saveEveningPlan(tomorrow.toString(), plan.people.associate { it.input.id to it.signature() })
+        // Tonight's checklist, the same one the Tomorrow view ticks through.
+        val thaw = runCatching { prep.sources.loadMeals(tomorrow, days = 1).thaw[tomorrow].orEmpty() }.getOrDefault(emptyList())
+        val night = NightBefore.build(plan, thaw, prep.bag.state.value.entriesFor(NightBefore.OWNER, tomorrow))
         val lines = buildList {
             plan.alerts.firstOrNull()?.let { add("⚠ ${it.event}") }
-            plan.people.forEach { add(PrepPlanner.oneLine(it)) }
             plan.people.filter { it.unwell != null }.forEach { add("${it.input.name} is unwell (${it.unwell!!.title}) — check before morning") }
-            // Tonight's kitchen jobs: lunches to pack and anything to move from the freezer.
-            runCatching { prep.sources.loadMeals(tomorrow, days = 1) }.getOrNull()?.let { meals ->
-                meals.days.firstOrNull()?.lunches?.forEach { need ->
-                    add("Pack ${need.eater.name}'s lunch" + (need.planned?.let { ": ${it.name}" } ?: " — nothing planned yet"))
-                }
-                meals.thaw[tomorrow]?.takeIf { it.isNotEmpty() }?.let { add("Thaw: " + it.joinToString(", ")) }
-            }
+            night.forEach { add(listOfNotNull(it.label, it.note).joinToString(" — ")) }
         }
-        PrepReminders.post(context, PrepReminders.EVENING_ID, "Lay out for tomorrow", lines)
+        PrepReminders.post(context, PrepReminders.EVENING_ID, "Tonight: ${night.size} things for tomorrow", lines)
     }
 
     private suspend fun morning(prep: PrepApp) {

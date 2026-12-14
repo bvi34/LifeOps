@@ -12,6 +12,7 @@ import com.prep.app.PrepApp
 import com.prep.app.data.PrepSources
 import com.prep.app.logic.Audience
 import com.prep.app.logic.MealSlot
+import com.prep.app.logic.NightBefore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -64,6 +65,14 @@ class MealsViewModel(private val app: Application) : ViewModel() {
             .mapLatest { f -> prep.sources.loadMeals(f) }
             .let { weeks -> combine(weeks, note) { w, n -> MealsUiState(loading = false, week = w, note = n) } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MealsUiState())
+
+    /** Tonight's ticks (stored against tomorrow), shared with the Day tab's Tonight list. */
+    val tonightTicks: StateFlow<Set<String>> = prep.bag.state
+        .map { s -> s.ticks[LocalDate.now().plusDays(1).toString()].orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    fun tickTonight(key: String, ticked: Boolean) =
+        prep.bag.setTicked(LocalDate.now().plusDays(1), NightBefore.OWNER, key, ticked)
 
     fun shift(weeks: Int) {
         from.value = if (weeks == 0) LocalDate.now() else from.value.plusWeeks(weeks.toLong())
