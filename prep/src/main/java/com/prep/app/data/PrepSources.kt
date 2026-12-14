@@ -2,6 +2,7 @@ package com.prep.app.data
 
 import com.health.app.HealthApp
 import com.health.app.data.repository.HealthRepository
+import com.health.app.logic.AllergyKind
 import com.health.app.logic.AllergySeverity
 import com.health.app.logic.ReminderMode
 import com.lifeops.app.LifeOpsApp
@@ -9,7 +10,19 @@ import com.lifeops.app.data.model.ForecastPeriod
 import com.lifeops.app.data.model.TaskStatus
 import com.lifeops.app.data.model.WeatherReport
 import com.lifeops.app.util.WeatherMath
+import com.logistics.app.LogisticsApp
 import com.people.app.PeopleApp
+import com.prep.app.logic.Audience
+import com.prep.app.logic.Eater
+import com.prep.app.logic.FoodAllergy
+import com.prep.app.logic.IngredientLine
+import com.prep.app.logic.MealDay
+import com.prep.app.logic.MealPlanner
+import com.prep.app.logic.MealSlot
+import com.prep.app.logic.NeededLine
+import com.prep.app.logic.PlannedMeal
+import com.prep.app.logic.Schedules
+import com.prep.app.logic.SunTimes
 import com.prep.app.logic.AlertInfo
 import com.prep.app.logic.Ages
 import com.prep.app.logic.DayConditions
@@ -47,7 +60,9 @@ class PrepSources(
     private val app: Application,
     private val prefs: PrepPrefs,
     private val bag: BagStore,
-    private val pollen: PollenRepository
+    private val pollen: PollenRepository,
+    private val schedules: ScheduleStore,
+    private val mealStore: MealStore
 ) {
 
     data class Loaded(
@@ -96,22 +111,33 @@ class PrepSources(
             health?.profiles?.bindingCandidates()?.mapNotNull { c -> c.personKey?.let { it to c.localId } }?.toMap()
         }.getOrNull().orEmpty()
 
+        val sched = schedules.state.value
+        val menu = runCatching { menuFor(date) }.getOrDefault(emptyList())
+
         val pollenResult = report?.location?.let {
             pollen.load(it.latitude, it.longitude, force = forcePollen)
         } ?: PollenRepository.Result(emptyList(), PollenRepository.Status.FAILED)
 
         val inputs = roster.map { person ->
             val lifeOpsId = lifeOpsIds[person.personKey]
+            val all = lifeOpsId?.let { eventsFor(it, date, blocks) }.orEmpty()
+            val off = Schedules.offReason(sched.daysOff, person.id, date, all.map { it.title } + householdOffTitles(blocks, date))
+            val entry = Schedules.entryFor(sched.entries, person.id, date)
             PersonInput(
                 id = person.id,
                 name = person.name,
                 months = Ages.monthsOn(person.birthDate, date),
                 tolerance = tolerances[person.id] ?: Tolerance.NORMAL,
                 sunSensitive = lifeOpsId?.let { sunSensitive(it) } ?: false,
-                events = lifeOpsId?.let { eventsFor(it, date, blocks) }.orEmpty(),
+                events = all.filterNot { Schedules.isOffTitle(it.title) },
                 health = healthIds[person.personKey]?.let { id -> health?.let { healthFor(it, id) } } ?: HealthInfo(),
                 bag = bagState.entriesFor(person.id, date),
-                colorArgb = person.colorArgb
+                colorArgb = person.colorArgb,
+                schedule = entry.takeIf { off == null },
+                offLabel = off,
+                packedLunch = menu.firstOrNull { m ->
+                    MealSlot.fromKey(m.mealType) == MealSlot.LUNCH && person.id in mealStore.state.value[m.id].orEmpty()
+                }?.mealName
             )
         }
 
@@ -124,7 +150,8 @@ class PrepSources(
                     AlertInfo(a.event, a.severity.rank, a.headline, a.onset?.let { localTime(it) }, a.expires?.let { localTime(it) })
                 },
                 pollen = pollenResult.forDate(date),
-                people = inputs
+                people = inputs,
+                sun = report?.location?.let { SunTimes.of(date, it.latitude, it.longitude, ZoneId.systemDefault()) }
             ),
             placeName = report?.location?.name,
             hasForecast = report != null,
@@ -161,6 +188,148 @@ class PrepSources(
     }
 
     private fun minutes(m: Int): LocalTime = LocalTime.of((m / 60).coerceIn(0, 23), (m % 60).coerceIn(0, 59))
+
+    /** Untagged one-off calendar entries that say the day is off ("No school", "Snow day"). */
+    private fun householdOffTitles(blocks: List<com.lifeops.app.data.model.BusyBlock>, date: LocalDate): List<String> =
+        blocks.filter { it.personId == null && it.peopleIds.isEmpty() && it.specificDate == date.toString() }
+            .map { it.title }.filter { Schedules.isOffTitle(it) }
+
+    // --- Meals -----------------------------------------------------------------------------
+
+    private suspend fun menuFor(date: LocalDate) = lifeOps.weeklyMenuRepository.getForDate(date.toString())
+
+    data class Person(val id: String, val name: String, val colorArgb: Long)
+    data class RecipeChoice(val id: String, val name: String, val servings: Double)
+
+    data class MealWeek(
+        val from: LocalDate,
+        val days: List<MealDay>,
+        val shopping: List<NeededLine>,
+        /** Date → what to take out of the freezer the night before it. */
+        val thaw: Map<LocalDate, List<String>>,
+        val people: List<Person>,
+        val recipes: List<RecipeChoice>,
+        /** Recipe ids on the menu whose ingredients are not all on the shelf. */
+        val recipesMissing: Set<String>,
+        val pantryAvailable: Boolean
+    )
+
+    /**
+     * [days] days of the menu from [from], each resolved against who is home that day: their
+     * schedule (unless the day is off), their calendar, their food allergies.
+     */
+    suspend fun loadMeals(from: LocalDate, days: Int = 7): MealWeek {
+        val roster = people.observePeople().first().filter { it.household && !it.archived }
+        val sched = schedules.state.value
+        val overlay = mealStore.state.value
+        val lifeOpsIds = runCatching {
+            lifeOps.personRepository.bindingCandidates().mapNotNull { c -> c.personKey?.let { it to c.localId } }.toMap()
+        }.getOrDefault(emptyMap())
+        val blocks = runCatching { lifeOps.busyBlockRepository.observeAll().first() }.getOrDefault(emptyList())
+        val health = runCatching { HealthApp.get(app).repository }.getOrNull()
+        val healthIds = runCatching {
+            health?.profiles?.bindingCandidates()?.mapNotNull { c -> c.personKey?.let { it to c.localId } }?.toMap()
+        }.getOrNull().orEmpty()
+        val allergies = roster.associate { p ->
+            p.id to (healthIds[p.personKey]?.let { id -> health?.let { foodAllergies(it, id) } }.orEmpty())
+        }
+
+        val recipes = lifeOps.recipeRepository
+        val foods = lifeOps.foodItemRepository
+        val recipeCache = HashMap<String, Pair<Double, List<IngredientLine>>?>()
+        suspend fun recipe(id: String) = recipeCache.getOrPut(id) {
+            runCatching {
+                val r = recipes.getById(id) ?: return@runCatching null
+                val lines = recipes.observeIngredients(id).first().map { ing ->
+                    val food = foods.getById(ing.foodItemId)
+                    IngredientLine(
+                        ing.foodItemId, food?.name ?: "Unknown food", ing.quantity,
+                        if (ing.unit == com.lifeops.app.data.model.IngredientUnit.GRAM) "g" else (food?.servingUnit ?: "serving")
+                    )
+                }
+                r.servings to lines
+            }.getOrNull()
+        }
+
+        val dates = (0 until days).map { from.plusDays(it.toLong()) }
+        val meals = mutableListOf<PlannedMeal>()
+        dates.forEach { date ->
+            runCatching { menuFor(date) }.getOrDefault(emptyList()).forEach { item ->
+                val r = item.recipeId?.let { recipe(it) }
+                meals += PlannedMeal(
+                    menuItemId = item.id,
+                    date = date,
+                    slot = MealSlot.fromKey(item.mealType),
+                    name = item.mealName,
+                    recipeId = item.recipeId,
+                    plannedServings = item.plannedServings,
+                    recipeServings = r?.first,
+                    ingredients = r?.second.orEmpty(),
+                    audience = overlay[item.id]?.takeIf { it.isNotEmpty() }?.let { Audience.Individual(it) } ?: Audience.Family
+                )
+            }
+        }
+
+        val mealDays = dates.map { date ->
+            val eaters = roster.map { p ->
+                val events = lifeOpsIds[p.personKey]?.let { eventsFor(it, date, blocks) }.orEmpty()
+                val off = Schedules.offReason(sched.daysOff, p.id, date, events.map { it.title } + householdOffTitles(blocks, date))
+                Eater(
+                    id = p.id,
+                    name = p.name,
+                    months = Ages.monthsOn(p.birthDate, date),
+                    allergies = allergies[p.id].orEmpty(),
+                    schedule = if (off == null) Schedules.entryFor(sched.entries, p.id, date) else null,
+                    events = events.filter { it.start != null && !Schedules.isOffTitle(it.title) }
+                )
+            }
+            MealPlanner.day(date, meals, eaters)
+        }
+
+        val pantry = runCatching { LogisticsApp.get(app).pantryRepository.observeItems().first() }.getOrNull()
+        val stocked = pantry.orEmpty().filter { it.quantity > 0.0 }
+        val frozen = stocked.filter { p ->
+            listOfNotNull(p.category, p.name, p.note).any { "frozen" in it.lowercase() || "freezer" in it.lowercase() }
+        }.map { it.foodItemId to it.name }
+        val shopping = MealPlanner.shoppingList(meals, stocked.map { it.name }.toSet(), stocked.mapNotNull { it.foodItemId }.toSet())
+        val missingNames = shopping.filter { it.missing }.map { it.name }.toSet()
+
+        return MealWeek(
+            from = from,
+            days = mealDays,
+            shopping = if (pantry == null) shopping.map { it.copy(missing = true) } else shopping,
+            thaw = dates.associateWith { d -> MealPlanner.toThaw(meals.filter { it.date == d }, frozen) }.filterValues { it.isNotEmpty() },
+            people = roster.map { Person(it.id, it.name, it.colorArgb) },
+            recipes = runCatching { recipes.observeAll().first() }.getOrDefault(emptyList())
+                .map { RecipeChoice(it.id, it.name, it.servings) }.sortedBy { it.name.lowercase() },
+            recipesMissing = meals.filter { m -> m.recipeId != null && m.ingredients.any { it.name in missingNames } }
+                .mapNotNull { it.recipeId }.toSet(),
+            pantryAvailable = pantry != null
+        )
+    }
+
+    /** Plans a meal into LifeOps' menu and records who it is for. */
+    suspend fun planMeal(date: LocalDate, slot: MealSlot, recipeId: String?, name: String?, servings: Double, audience: Audience) {
+        val item = lifeOps.mealPlanService.plan(date.toString(), recipeId, name, servings, slot.key)
+        mealStore.set(item.id, audience)
+    }
+
+    suspend fun unplanMeal(menuItemId: String) {
+        lifeOps.mealPlanService.unplan(menuItemId)
+        mealStore.forget(menuItemId)
+    }
+
+    /** Puts each listed recipe's missing ingredients on Logistics' grocery list; returns lines added. */
+    suspend fun addMissingToGrocery(recipeIds: Collection<String>): Int {
+        val pantry = LogisticsApp.get(app).pantryRepository
+        return recipeIds.distinct().sumOf { runCatching { pantry.addRecipeMissingToGrocery(it) }.getOrDefault(0) }
+    }
+
+    private suspend fun foodAllergies(repo: HealthRepository, profileId: String): List<FoodAllergy> = runCatching {
+        repo.standingRecord.standingRecordOnce(profileId).allergies
+            .filter { it.kind == AllergyKind.FOOD }
+            .map { FoodAllergy(it.substance, it.severity.label, it.severity.isDangerous) }
+    }.getOrDefault(emptyList())
 
     // --- Health ----------------------------------------------------------------------------
 

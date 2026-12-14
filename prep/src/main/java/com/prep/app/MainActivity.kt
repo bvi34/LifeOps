@@ -15,7 +15,21 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Checkroom
+import androidx.compose.material.icons.outlined.Restaurant
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.prep.app.ui.MealActions
+import com.prep.app.ui.MealsScreen
+import com.prep.app.ui.MealsViewModel
 import com.prep.app.ui.PrepActions
+import com.prep.app.ui.ScheduleActions
+import com.prep.app.ui.ScheduleScreen
 import com.prep.app.ui.PrepScreen
 import com.prep.app.ui.PrepViewModel
 import com.prep.app.ui.SettingsDialog
@@ -32,6 +46,12 @@ class MainActivity : ComponentActivity() {
         ViewModelProvider(this, PrepViewModel.Factory(application))[PrepViewModel::class.java]
     }
 
+    private val meals: MealsViewModel by lazy {
+        ViewModelProvider(this, MealsViewModel.Factory(application))[MealsViewModel::class.java]
+    }
+
+    private enum class Tab(val label: String) { DAY("Day"), MEALS("Meals"), SCHEDULES("Schedules") }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -42,8 +62,61 @@ class MainActivity : ComponentActivity() {
                 var settingsOpen by remember { mutableStateOf(false) }
                 var hasKey by remember { mutableStateOf(vm.hasPollenKey()) }
                 val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+                var tab by rememberSaveable { mutableStateOf(Tab.DAY) }
+                val bottomBar: @androidx.compose.runtime.Composable () -> Unit = {
+                    NavigationBar {
+                        Tab.entries.forEach { t ->
+                            NavigationBarItem(
+                                selected = tab == t,
+                                onClick = { tab = t },
+                                icon = {
+                                    Icon(
+                                        when (t) {
+                                            Tab.DAY -> Icons.Outlined.Checkroom
+                                            Tab.MEALS -> Icons.Outlined.Restaurant
+                                            Tab.SCHEDULES -> Icons.Outlined.CalendarMonth
+                                        },
+                                        contentDescription = null
+                                    )
+                                },
+                                label = { Text(t.label) }
+                            )
+                        }
+                    }
+                }
 
-                PrepScreen(
+                when (tab) {
+                    Tab.MEALS -> {
+                        val mealState by meals.state.collectAsStateWithLifecycle()
+                        MealsScreen(
+                            state = mealState,
+                            actions = MealActions(
+                                shift = meals::shift,
+                                plan = meals::plan,
+                                unplan = meals::unplan,
+                                setAudience = meals::setAudience,
+                                addMissing = meals::addMissingToGrocery,
+                                dismissNote = meals::dismissNote
+                            ),
+                            bottomBar = bottomBar
+                        )
+                    }
+                    Tab.SCHEDULES -> {
+                        val household by vm.household.collectAsStateWithLifecycle()
+                        val schedules by vm.schedules.collectAsStateWithLifecycle()
+                        ScheduleScreen(
+                            household = household,
+                            state = schedules,
+                            actions = ScheduleActions(
+                                save = vm::saveSchedule,
+                                remove = vm::removeSchedule,
+                                addDayOff = vm::addDayOff,
+                                removeDayOff = vm::removeDayOff
+                            ),
+                            bottomBar = bottomBar
+                        )
+                    }
+                    Tab.DAY -> PrepScreen(
                     state = state,
                     ticks = ticks,
                     actions = PrepActions(
@@ -66,8 +139,10 @@ class MainActivity : ComponentActivity() {
                                 )
                             )
                         }
-                    )
+                    ),
+                    bottomBar = bottomBar
                 )
+                }
 
                 if (settingsOpen) {
                     SettingsDialog(

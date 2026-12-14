@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Umbrella
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
@@ -87,8 +89,9 @@ class PrepActions(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PrepScreen(state: PrepUiState, ticks: Set<String>, actions: PrepActions) {
+fun PrepScreen(state: PrepUiState, ticks: Set<String>, actions: PrepActions, bottomBar: @Composable () -> Unit = {}) {
     Scaffold(
+        bottomBar = bottomBar,
         topBar = {
             TopAppBar(
                 title = { Text("Prep") },
@@ -261,6 +264,7 @@ private fun PersonCard(plan: PersonPlan, ticked: (String) -> Boolean, actions: P
                 Column(Modifier.weight(1f)) {
                     Text(person.name, style = MaterialTheme.typography.titleMedium)
                     Muted(listOfNotNull(Ages.describe(person.months), plan.band.label).joinToString(" · "))
+                    plan.schedule?.let { Muted(it.describe() + if (it.lunchProvided) " · lunch provided" else "") }
                 }
                 ToleranceMenu(person.tolerance) { actions.tolerance(person.id, it) }
             }
@@ -296,13 +300,25 @@ private fun PersonCard(plan: PersonPlan, ticked: (String) -> Boolean, actions: P
                     )
                 }
                 Muted(outfit.reasons.joinToString(" · "))
-                if (plan.window != com.prep.app.logic.DayConditions.DEFAULT_WINDOW) {
+                if (plan.schedule != null) {
+                    Muted("Dressed for ${hourLabel(plan.window.first)}–${hourLabel(plan.window.last + 1)}")
+                } else if (plan.window != com.prep.app.logic.DayConditions.DEFAULT_WINDOW) {
                     Muted(
                         "Dressed for ${hourLabel(plan.window.first)}–${hourLabel(plan.window.last + 1)} — out longer than usual"
                     )
                 }
             }
             plan.advice.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+            plan.timing.forEach { line ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (line.startsWith("Dark")) Icons.Outlined.DarkMode else Icons.Outlined.Umbrella,
+                        contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(line, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
 
             val timed = person.events
             if (timed.isNotEmpty()) {

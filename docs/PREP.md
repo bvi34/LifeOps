@@ -27,6 +27,50 @@ Around the outfit it now carries the rest of a morning:
   notifications (settings, gear icon): an **evening** summary of tomorrow, one line per person, at
   the hour you pick; and a **morning** check that re-plans from a fresh forecast and speaks up only
   if what somebody should wear or carry changed overnight ("Mia: + rain boots").
+- **Schedules** (Schedules tab) — each person's ordinary week: "School, weekdays, leave 7:30,
+  back 3:15, lunch provided". On a day it applies, the person is dressed for *their* hours (still
+  stretched by any later event) rather than the household's 7 AM–7 PM.
+- **Days off** — winter break, a teacher workday, for everyone or one person. A LifeOps calendar
+  entry on the day titled like "No school", "Snow day", "Teacher workday", "Winter break" or "Day
+  off" counts too: the person's own, or an untagged one-off entry for the whole household. On a day
+  off the schedule is set aside, the card says "Home day — Snow day", and recurring bag items are
+  hidden (one-offs for that day stay).
+- **Daylight** — sunrise and sunset are worked out on the phone (NOAA's solar equations, no
+  network) for the forecast's location. If somebody leaves before sunrise or gets back after
+  sunset, the card says so and the list gains a light for the stroller, a bright or reflective
+  jacket for a child, or reflective gear or a light for everybody else.
+- **When the rain starts** — rather than "60% today": rain likely at leave and back, wet on the way
+  out but drier by pickup, dry for drop-off but "rain likely by 3:15 PM — pack the rain gear", or
+  rain only in the middle of the day. Uses the schedule's times, or the day's timed events.
+- **Packed lunch** — a person whose schedule covers 12:30 and does not provide lunch gets a Food
+  line: "Packed lunch: Turkey wrap" when one is planned for them, else "Packed lunch — not planned
+  yet".
+
+## Meals
+
+The Meals tab is a week of **LifeOps' weekly menu**, the same rows LifeOps and Logistics plan into —
+Prep does not keep a second meal plan. What the menu does not know is who a meal is for, so Prep
+keeps that one fact beside each row (`files/prep/meals.json`): a row with no entry is a **family**
+meal; a row with people on it is an **individual** meal for them.
+
+- **Family meals** are for whoever is home. Breakfast is everybody. Lunch, snack and dinner leave
+  out people whose schedule has them out at half past the hour (12:30, 3:30, 6:30) or who have a
+  timed calendar event then; the meal says "Mia away (Soccer) — save a plate".
+- **Servings** follow age: under 1 eats their own food (0), toddlers ⅓, children under 9 ½, under
+  13 ¾, teens 1¼, adults 1, 65+ 0.85 — summed and rounded up to the quarter. Two adults, an
+  8-year-old and a toddler come to 3, not 4. Adding a meal suggests this; a planned meal whose
+  servings are half a serving or more off says "about 3 for who's eating".
+- **Food allergies** from Health (kind *Food*) are checked against the meal's name and its
+  recipe's ingredients for the people eating it: "Mia — peanuts (Anaphylaxis): Peanut butter".
+  Plain word matching, so it errs towards warning.
+- **Packed lunches** — each day lists who needs one; "Plan" adds an individual lunch for them.
+- **Prep tonight** — for tomorrow: the lunches to pack, and the ingredients to move from the
+  freezer (pantry rows in Logistics whose category, name or note says frozen/freezer).
+- **This week needs** — every recipe's ingredients scaled to the servings planned, added up by
+  name and unit, marked Need or Have against the Logistics pantry; one button puts the missing
+  ones on Logistics' grocery list (its own de-duplicating "add missing" for each recipe).
+
+The evening notification adds the lunches to pack and anything to thaw.
 
 ## Where the answer comes from
 
@@ -112,9 +156,10 @@ the morning's low, the daytime period as the afternoon's high.
 
 ## Wiring
 
-`:prep` depends on `:people`, `:lifeops`, `:health`, `:vaultkit`, `:securestore`, `:suiteui` and
-`:backupkit`; nothing depends on it. The plan is made by one pure function (`PrepPlanner`) from
+`:prep` depends on `:people`, `:lifeops`, `:health`, `:logistics`, `:vaultkit`, `:securestore`,
+`:suiteui` and `:backupkit`; nothing depends on it. The plan is made by one pure function (`PrepPlanner`) from
 inputs gathered by `PrepSources`, and both the screen and the notification worker call them, so
 they never disagree. It is
 `AppId.PREP` with the coat-hanger mark (`hanger`) and an orange accent, installed by
-`SandboxApplication`, opened from the home grid, and backed up by `PrepBackupContributor`.
+`SandboxApplication`, opened from the home grid, and backed up by `PrepBackupContributor` (preferences, plus `files/prep/`: `bag.json`,
+`schedule.json`, `meals.json`).

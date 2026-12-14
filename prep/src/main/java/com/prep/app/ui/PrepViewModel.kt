@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.lifeops.app.LifeOpsApp
+import com.lifeops.app.util.DateUtil
+import com.prep.app.data.ScheduleStore
+import com.prep.app.logic.ScheduleEntry
 import com.people.app.PeopleApp
 import com.prep.app.PrepApp
 import com.prep.app.data.PollenRepository
@@ -79,7 +82,15 @@ class PrepViewModel(private val app: Application) : ViewModel() {
 
     private val bagItems = prep.bag.state.map { it.items }.distinctUntilChanged()
 
-    private val loaded = combine(day, roster, forecast, prep.prefs.tolerances, combine(bagItems, reload) { a, b -> a to b }) { d, _, _, _, _ -> d }
+    /** This week's and next week's menu rows: a packed lunch planned elsewhere shows up here. */
+    private val menu = LifeOpsApp.get(app).weeklyMenuRepository.let { repo ->
+        val monday = DateUtil.weekStartFor(LocalDate.now())
+        combine(repo.observeWeek(monday.toString()), repo.observeWeek(monday.plusWeeks(1).toString())) { a, b -> a + b }
+    }
+
+    private val ownFiles = combine(bagItems, reload, prep.schedules.state, prep.meals.state, menu) { a, b, c, d, e -> listOf(a, b, c, d, e) }
+
+    private val loaded = combine(day, roster, forecast, prep.prefs.tolerances, ownFiles) { d, _, _, _, _ -> d }
         .mapLatest { d ->
             val date = dateFor(d)
             val result = prep.sources.load(date, forcePollen = forcePollen.also { forcePollen = false })
@@ -109,6 +120,18 @@ class PrepViewModel(private val app: Application) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     val reminders: StateFlow<PrepPrefs.Reminders> = prep.prefs.reminders
+
+    /** The household, for the schedule editor: (People id, name), in People's order. */
+    val household: StateFlow<List<Pair<String, String>>> = roster
+        .map { list -> list.filter { it.household && !it.archived }.map { it.id to it.name } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val schedules: StateFlow<ScheduleStore.State> = prep.schedules.state
+
+    fun saveSchedule(entry: ScheduleEntry) = prep.schedules.saveEntry(entry)
+    fun removeSchedule(id: String) = prep.schedules.removeEntry(id)
+    fun addDayOff(personId: String?, from: LocalDate, to: LocalDate, label: String) = prep.schedules.addDayOff(personId, from, to, label)
+    fun removeDayOff(id: String) = prep.schedules.removeDayOff(id)
 
     fun selectDay(value: PrepDay) {
         day.value = value

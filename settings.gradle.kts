@@ -107,8 +107,9 @@ include(":utilities")
 // Prep is the morning check: one card per household member saying what to wear today — shirt,
 // jacket or coat, and the hat, boots, umbrella or sunscreen the day calls for — dressed by age.
 // It owns almost nothing: the people (and their birth dates) are People's, the forecast is LifeOps'
-// cached NWS reading and calendar; Health's medicines, allergies and open illnesses. So it depends
-// on all three (:prep -> :people, :lifeops, :health) and nothing depends on it; it is not on the
+// cached NWS reading, calendar and meal menu; Health's medicines, allergies and open illnesses;
+// Logistics' pantry and grocery list. So it depends on all four (:prep -> :people, :lifeops,
+// :health, :logistics) and nothing depends on it; it is not on the
 // sync spine and serves no connection routes.
 include(":prep")
 include(":core")

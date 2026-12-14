@@ -37,6 +37,10 @@ import com.secrets.app.data.SecretsPrefs
 import com.secrets.app.data.VaultFileStore
 import com.utilities.app.data.FontFiles
 import com.prep.app.data.BagStore
+import com.prep.app.data.MealStore
+import com.prep.app.data.ScheduleStore
+import com.prep.app.logic.Audience
+import com.prep.app.logic.ScheduleEntry
 import com.prep.app.data.PrepPrefs
 import com.utilities.app.data.LexiconStore
 import com.utilities.app.data.LookStore
@@ -218,6 +222,9 @@ class BackupCoverageTest {
         // Prep's checklist file: the household's recurring bag items, written the way the app
         // writes them.
         BagStore(context).add("person-1", "Gym bag", setOf(java.time.DayOfWeek.TUESDAY), onlyOn = null)
+        // …its schedules and days off, and who a planned meal is for.
+        ScheduleStore(context).saveEntry(ScheduleEntry("", "person-1", "School", 0b11111, 450, 915))
+        MealStore(context).set("menu-1", Audience.Individual(setOf("person-1")))
         // …and the picture-message settings, which are a second file under the same prefix. The
         // prefix is the whole mechanism by which the contributor decides what travels, so a second
         // file exercising it is worth having.

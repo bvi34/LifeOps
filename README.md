@@ -47,7 +47,12 @@ the receipts.
 > weather from Open-Meteo) and pollen (Google's Pollen API, key kept in Secrets), each person's
 > calendar and its gear, what Health says they need (medicine times, inhaler, auto-injector, an open
 > illness), a tickable checklist with the household's own bag items, and optional night-before and
-> forecast-changed notifications.
+> forecast-changed notifications. Each person can have their own **schedule** (school 7:30–3:15,
+> lunch provided or not) and **days off**; Prep then dresses them for their own hours, says when it
+> is dark at either end and whether the rain comes before pickup. Its **Meals** tab plans LifeOps'
+> menu as **family** meals (servings from who is home, by age) or **individual** ones (Mia's packed
+> lunch), warns on Health's food allergies, lists the week's ingredients against the Logistics pantry
+> and says what to pack and thaw tonight.
 
 > **Advisor** (the private, on-device assistant) is a peer module — see **[docs/ADVISOR.md](docs/ADVISOR.md)**.
 > It's the suite's **RAG** layer: it answers questions grounded in your own data across LifeOps,

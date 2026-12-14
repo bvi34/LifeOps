@@ -49,6 +49,9 @@ dependencies {
     // Health: an open illness, medicines with set times, allergies and asthma — what changes what
     // somebody carries. Read, never written.
     implementation(project(":health"))
+    // Logistics: the pantry (what is on the shelf, what is in the freezer) and the grocery list
+    // the week's missing ingredients go onto. Meals themselves are LifeOps' menu rows.
+    implementation(project(":logistics"))
     // The pollen key: a device-bound working copy (:securestore) mirrored into the vault (:vaultkit),
     // Finance's bargain for its bank tokens.
     implementation(project(":vaultkit"))

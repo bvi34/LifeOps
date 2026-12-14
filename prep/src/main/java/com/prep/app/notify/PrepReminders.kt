@@ -124,6 +124,13 @@ class PrepReminderWorker(
             plan.alerts.firstOrNull()?.let { add("⚠ ${it.event}") }
             plan.people.forEach { add(PrepPlanner.oneLine(it)) }
             plan.people.filter { it.unwell != null }.forEach { add("${it.input.name} is unwell (${it.unwell!!.title}) — check before morning") }
+            // Tonight's kitchen jobs: lunches to pack and anything to move from the freezer.
+            runCatching { prep.sources.loadMeals(tomorrow, days = 1) }.getOrNull()?.let { meals ->
+                meals.days.firstOrNull()?.lunches?.forEach { need ->
+                    add("Pack ${need.eater.name}'s lunch" + (need.planned?.let { ": ${it.name}" } ?: " — nothing planned yet"))
+                }
+                meals.thaw[tomorrow]?.takeIf { it.isNotEmpty() }?.let { add("Thaw: " + it.joinToString(", ")) }
+            }
         }
         PrepReminders.post(context, PrepReminders.EVENING_ID, "Lay out for tomorrow", lines)
     }

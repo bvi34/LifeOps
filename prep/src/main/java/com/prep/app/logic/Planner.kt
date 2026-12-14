@@ -36,7 +36,13 @@ data class PersonInput(
     val health: HealthInfo = HealthInfo(),
     val bag: List<BagEntry> = emptyList(),
     /** People's colour for the person, for the card's avatar. */
-    val colorArgb: Long = 0xFF7A7A7AL
+    val colorArgb: Long = 0xFF7A7A7AL,
+    /** Their schedule entry for the day ("School 7:30–3:15"), when one applies. */
+    val schedule: ScheduleEntry? = null,
+    /** Why the day is off ("Winter break", "Snow day"); the schedule is then set aside. */
+    val offLabel: String? = null,
+    /** The individual lunch planned for them that day, if any. */
+    val packedLunch: String? = null
 )
 
 data class PlanInput(
@@ -46,7 +52,9 @@ data class PlanInput(
     val notBefore: LocalDateTime? = null,
     val alerts: List<AlertInfo> = emptyList(),
     val pollen: PollenDay? = null,
-    val people: List<PersonInput>
+    val people: List<PersonInput>,
+    /** Sunrise and sunset at home, for "dark when they leave". */
+    val sun: SunTimes.Sun? = null
 )
 
 enum class CheckKind(val heading: String) {
@@ -54,6 +62,7 @@ enum class CheckKind(val heading: String) {
     BRING("Bring"),
     GEAR("For today's plans"),
     HEALTH("Health"),
+    FOOD("Food"),
     BAG("Bag")
 }
 
@@ -78,7 +87,13 @@ data class PersonPlan(
     val unwell: Unwell?,
     val checklist: List<CheckItem>,
     /** Advice that is not a thing to pack: car seats, shade, layering. */
-    val advice: List<String>
+    val advice: List<String>,
+    /** The schedule that shaped the day, or null (none, or the day is off). */
+    val schedule: ScheduleEntry? = null,
+    /** "Winter break" — set when the person's day is off. */
+    val offLabel: String? = null,
+    /** Timing lines: when the rain starts, whether it is dark at either end. */
+    val timing: List<String> = emptyList()
 ) {
     /**
      * What a morning change is measured against: the outer layer, the bottoms and the extras. Gear
@@ -122,7 +137,7 @@ object PrepPlanner {
             alerts = alerts,
             pollen = input.pollen,
             people = input.people
-                .map { planPerson(it, hours, input.date, shift, heatAlert, input.pollen) }
+                .map { planPerson(it, hours, input.date, shift, heatAlert, input.pollen, input.sun) }
                 // Youngest first: they are the ones somebody else is dressing.
                 .sortedWith(compareBy<PersonPlan> { it.input.months == null }.thenBy { it.input.months ?: 0 })
         )
@@ -134,10 +149,13 @@ object PrepPlanner {
         date: LocalDate,
         shift: AlertShift?,
         heatAlert: AlertInfo?,
-        pollen: PollenDay?
+        pollen: PollenDay?,
+        sun: SunTimes.Sun?
     ): PersonPlan {
         val wearer = Wearer(person.months, person.tolerance, person.sunSensitive)
-        val window = EventGear.windowFor(person.events)
+        val off = person.offLabel
+        val schedule = person.schedule?.takeIf { off == null }
+        val window = Schedules.window(schedule, person.events)
         val conditions = DayConditions.from(hours, date, window)
         val outfit = conditions?.let { OutfitAdvisor.dress(it, wearer, shift) }
         val items = mutableListOf<CheckItem>()
@@ -201,7 +219,35 @@ object PrepPlanner {
                 )
             }
 
-        person.bag.forEach { entry ->
+        // Out and back: the schedule's times, else the day's timed plans.
+        val timing = mutableListOf<String>()
+        val trip: Pair<LocalTime, LocalTime>? = schedule?.let { it.leave to it.back } ?: run {
+            val timed = person.events.filter { it.start != null }
+            if (timed.isEmpty()) null
+            else timed.minOf { it.start!! } to timed.maxOf { e -> e.end ?: e.start!!.plusHours(1) }
+        }
+        if (trip != null) {
+            RainTiming.describe(hours, date, trip.first, trip.second)?.let { timing += it }
+            Daylight.darkNote(sun, trip.first, trip.second)?.let { note ->
+                timing += note
+                val label = when {
+                    (person.months ?: 999) < 36 -> "Light for the stroller"
+                    (person.months ?: 999) < 13 * 12 -> "Bright or reflective jacket"
+                    else -> "Reflective gear or a light"
+                }
+                if (gearSeen.add(label.lowercase())) items += CheckItem("extra:reflective", label, CheckKind.BRING, note)
+            }
+        }
+
+        // Lunch: out over noon on a day nobody feeds them.
+        if (schedule != null && !schedule.lunchProvided && schedule.covers(12 * 60 + 30)) {
+            val lunch = person.packedLunch
+            items += if (lunch != null) CheckItem("food:lunch", "Packed lunch: $lunch", CheckKind.FOOD)
+            else CheckItem("food:lunch", "Packed lunch", CheckKind.FOOD, "Not planned yet")
+        }
+        if (off != null) advice.add(0, "Home day — $off")
+
+        person.bag.filter { off == null || !it.recurring }.forEach { entry ->
             items += CheckItem("bag:${entry.id}", entry.label, CheckKind.BAG, if (entry.recurring) null else "Just today", entry.id)
         }
 
@@ -213,7 +259,10 @@ object PrepPlanner {
             outfit = outfit,
             unwell = h.unwell,
             checklist = items,
-            advice = advice.distinct()
+            advice = advice.distinct(),
+            schedule = schedule,
+            offLabel = off,
+            timing = timing
         )
     }
 
