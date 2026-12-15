@@ -19,6 +19,7 @@ import com.project.app.ProjectApp
 import com.repository.app.RepositoryApp
 import com.secrets.app.SecretsApp
 import com.utilities.app.UtilitiesApp
+import com.prep.app.PrepApp
 
 /**
  * The single [Application] for the whole suite. LifeOps and Citation are library modules now, so
@@ -75,6 +76,9 @@ class SandboxApplication : Application() {
         // starts (the keyboard, the SMS receivers) each resolve their own store on the way in and do
         // not need this to have run.
         UtilitiesApp.install(this)
+        // Prep: one preferences file, opened lazily. It borrows People's and LifeOps' containers
+        // rather than owning any, so it is installed after both and costs nothing until opened.
+        PrepApp.install(this)
         registerShellAsSecretSource()
         // Re-register the scheduled cloud backup. WorkManager's own store survives a restart, but
         // not a reinstall or a "clear data", and this is also where a frequency or Wi-Fi-only

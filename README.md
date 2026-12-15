@@ -26,7 +26,7 @@ the receipts.
 > offers the apps you opened most recently. One launcher that opens LifeOps (`:lifeops`, the standard app), Citation
 > (`:citation`), Logistics (`:logistics`), Advisor (`:advisor`), Health (`:health`), People
 > (`:people`), Project (`:project`), Maintenance (`:maintenance`), Finance (`:finance`), Repository
-> (`:repository`), Secrets (`:secrets`) or Utilities (`:utilities`); one place to back the whole suite up into a single `.zip` and restore from it —
+> (`:repository`), Secrets (`:secrets`), Utilities (`:utilities`) or Prep (`:prep`); one place to back the whole suite up into a single `.zip` and restore from it —
 > or to have that same archive **uploaded to your own Azure storage container on a schedule**, on
 > Wi-Fi, keeping the newest few, so the backup that saves you is the one nobody had to remember to
 > take; and one
@@ -37,6 +37,23 @@ the receipts.
 > see **[docs/OPERATIONS_SANDBOX.md](docs/OPERATIONS_SANDBOX.md)**. The backup format/engine is the
 > pure-JVM, unit-tested `:backupkit`; the appearance contract is the pure-JVM, unit-tested
 > `:suitekit`, with its Compose theme in `:suiteui`.
+
+> **Prep** (the morning check) is a peer module — see **[docs/PREP.md](docs/PREP.md)**. One card per
+> household member saying what to wear today: T-shirt, sweater, jacket or coat, the bottoms, and the
+> hat and gloves, boots, umbrella or sunscreen the day calls for. It dresses by **age** — the people
+> ticked as household members in People, by their birth dates, so a baby is a layer warmer than a
+> parent on the same morning — against LifeOps' cached forecast for wherever the home tile says you
+> are. Around that it carries the rest of the morning: NWS alerts, UV (now layered into LifeOps'
+> weather from Open-Meteo) and pollen (Google's Pollen API, key kept in Secrets), each person's
+> calendar and its gear, what Health says they need (medicine times, inhaler, auto-injector, an open
+> illness), a tickable checklist with the household's own bag items, and optional night-before and
+> forecast-changed notifications. Each person can have their own **schedule** (school 7:30–3:15,
+> lunch provided or not) and **days off**; Prep then dresses them for their own hours, says when it
+> is dark at either end and whether the rain comes before pickup. Its **Meals** tab plans LifeOps'
+> menu as **family** meals (servings from who is home, by age) or **individual** ones (Mia's packed
+> lunch), warns on Health's food allergies, lists the week's ingredients against the Logistics pantry
+> and says what to pack and thaw tonight. On the night before, a tickable **Tonight** checklist
+> covers laying out clothes, packing bags and lunches, medicine, rain gear and thawing.
 
 > **Advisor** (the private, on-device assistant) is a peer module — see **[docs/ADVISOR.md](docs/ADVISOR.md)**.
 > It's the suite's **RAG** layer: it answers questions grounded in your own data across LifeOps,

@@ -104,6 +104,14 @@ include(":secrets")
 // everybody else's apps rather than beside Logistics — so it carries its own look, borrowed in
 // design from Citation's reader settings and copied rather than depended on (see UtilityLook).
 include(":utilities")
+// Prep is the morning check: one card per household member saying what to wear today — shirt,
+// jacket or coat, and the hat, boots, umbrella or sunscreen the day calls for — dressed by age.
+// It owns almost nothing: the people (and their birth dates) are People's, the forecast is LifeOps'
+// cached NWS reading, calendar and meal menu; Health's medicines, allergies and open illnesses;
+// Logistics' pantry and grocery list. So it depends on all four (:prep -> :people, :lifeops,
+// :health, :logistics) and nothing depends on it; it is not on the
+// sync spine and serves no connection routes.
+include(":prep")
 include(":core")
 include(":backupkit")
 // The suite's address contract: `/v1/{application}/{connection}/{resource}/{action}`, the payload,

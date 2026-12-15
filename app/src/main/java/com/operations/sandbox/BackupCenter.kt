@@ -14,6 +14,7 @@ import com.project.app.backup.ProjectBackupContributor
 import com.repository.app.backup.RepositoryBackupContributor
 import com.secrets.app.backup.SecretsBackupContributor
 import com.utilities.app.backup.UtilitiesBackupContributor
+import com.prep.app.backup.PrepBackupContributor
 import com.operations.backupkit.BackupContributor
 import com.operations.backupkit.BackupEngine
 import com.operations.backupkit.BackupManifest
@@ -46,7 +47,8 @@ class BackupCenter(context: Context, private val sandboxVersion: String) {
         FinanceBackupContributor(appContext),
         RepositoryBackupContributor(appContext),
         SecretsBackupContributor(appContext),
-        UtilitiesBackupContributor(appContext)
+        UtilitiesBackupContributor(appContext),
+        PrepBackupContributor(appContext)
     )
 
     /** Write the [selected] apps into [out] as a single archive. [out] is closed by the engine. */
